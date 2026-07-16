@@ -35,6 +35,8 @@ jobs:
         run: |
           python -m py_compile app.py dub_pipeline_web.py
           node --check static/app.js
+          node --check static/i18n.js
+          node tests/test_i18n.js
 
       - name: Validate YAML
         run: |

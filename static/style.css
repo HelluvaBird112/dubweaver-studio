@@ -185,6 +185,14 @@ textarea { min-height: 72px; resize: vertical; }
 .hint { margin-top: 6px; color: var(--muted); font-size: 11px; }
 .is-hidden { display: none !important; }
 
+.language-picker { margin: 0; min-width: 8.5rem; }
+.language-picker select {
+  min-height: 2.35rem;
+  padding: .45rem 2rem .45rem .75rem;
+  border-color: rgba(125, 211, 252, .35);
+  background-color: rgba(9, 19, 36, .78);
+}
+
 .tip {
   display: inline-flex;
   align-items: center;

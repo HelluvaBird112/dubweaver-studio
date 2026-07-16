@@ -6,9 +6,15 @@ The application uses FastAPI for job management, VoxCPM2/Edge TTS/custom command
 
 > The web application does not include user authentication. Docker binds it to `127.0.0.1` by default. Put it behind an authenticated reverse proxy before exposing it to a network or the Internet.
 
+## Core integrations
+
+- **[VoxCPM / VoxCPM2](https://github.com/OpenBMB/VoxCPM)** is the primary local TTS and voice-cloning backend. The UI supports a default reference voice, named `male_N`/`female_N` references, deterministic seeds, reference preprocessing and timeline-aware fitting.
+- **[CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)** is an optional OpenAI-compatible gateway for translation, adaptation, speaker-tag assignment and rewrite passes. The included Docker Compose stack can start it beside the dubbing UI; VoxCPM2 speech generation remains local and does not require CLIProxyAPI.
+
 ## Features
 
 - Upload SRT/VTT/ASS subtitles or generate timed SRT directly from a video with faster-whisper.
+- Switch the web interface between Vietnamese and English; the selection is saved locally in the browser.
 - Optionally infer `[male_N]`/`[female_N]` tags with a built-in or custom LLM prompt restricted to uploaded voice references.
 - Translate/adapt with OpenAI, Gemini, or an OpenAI-compatible CLIProxyAPI endpoint.
 - Generate speech with VoxCPM2 voice cloning, Edge TTS, or a custom CLI command.
@@ -258,6 +264,10 @@ The app also automatically prefers `/opt/ffmpeg` when that directory contains `f
 5. Configure timing and mix options.
 6. Start the job and monitor live logs.
 7. Download the final video, subtitles, WAV tracks and JSON metadata.
+
+### Interface language
+
+Use the language selector in the top-right corner to switch between **Tiếng Việt** and **English**. The choice is stored only in browser `localStorage`; it does not change subtitle source language, translation target language, prompts, or job output.
 
 ### Generate subtitles with Whisper
 

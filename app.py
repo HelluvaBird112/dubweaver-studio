@@ -34,7 +34,7 @@ JOBS_DIR = BASE_DIR / "jobs"
 PIPELINE = BASE_DIR / "dub_pipeline_web.py"
 JOBS_DIR.mkdir(exist_ok=True)
 
-APP_VERSION = "4.5.0"
+APP_VERSION = "4.6.0"
 DEFAULT_CLIPROXY_BASE_URL = (
     os.environ.get("CLIPROXY_BASE_URL", "").strip() or "http://127.0.0.1:8317/v1"
 ).rstrip("/")

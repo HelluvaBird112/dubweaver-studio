@@ -1,4 +1,5 @@
 const form = document.getElementById('jobForm');
+const tr = (key, params = {}) => window.I18n?.t(key, params) ?? key;
 const startBtn = document.getElementById('startBtn');
 const stopBtn = document.getElementById('stopBtn');
 const hint = document.getElementById('formHint');
@@ -162,15 +163,15 @@ function syncVoiceReferenceFields() {
 function renderVoiceReferences() {
   if (!voiceRefsList) return;
   if (!voiceReferences.length) {
-    voiceRefsList.innerHTML = '<p class="hint">Chưa chọn multi-speaker reference.</p>';
+    voiceRefsList.innerHTML = `<p class="hint">${escapeHtml(tr('no_voice_refs'))}</p>`;
     return;
   }
   voiceRefsList.innerHTML = voiceReferences.map((ref, index) => `
     <div class="voice-ref-row" data-index="${index}">
       <div class="voice-ref-file" title="${escapeHtml(ref.file.name)}">${escapeHtml(ref.file.name)}</div>
-      <input type="text" class="voice-ref-name" value="${escapeHtml(ref.name)}" placeholder="male_1" aria-label="Tên speaker cho ${escapeHtml(ref.file.name)}" />
-      <input type="text" class="voice-ref-text" value="${escapeHtml(ref.text)}" placeholder="Transcript chính xác (không bắt buộc)" aria-label="Reference text cho ${escapeHtml(ref.file.name)}" />
-      <button type="button" class="secondary remove-voice-ref" aria-label="Xóa voice reference">×</button>
+      <input type="text" class="voice-ref-name" value="${escapeHtml(ref.name)}" placeholder="male_1" aria-label="${escapeHtml(tr('speaker_name_label', { name: ref.file.name }))}" />
+      <input type="text" class="voice-ref-text" value="${escapeHtml(ref.text)}" placeholder="${escapeHtml(tr('reference_transcript_placeholder'))}" aria-label="${escapeHtml(tr('reference_text_label', { name: ref.file.name }))}" />
+      <button type="button" class="secondary remove-voice-ref" aria-label="${escapeHtml(tr('remove_voice_ref'))}">×</button>
     </div>`).join('');
 }
 
@@ -190,9 +191,9 @@ function appendVoiceReferences(fd) {
   for (const ref of voiceReferences) {
     const name = ref.name.toLowerCase();
     if (!/^(male|female)_[1-9]\d*$/.test(name)) {
-      throw new Error(`Tên voice "${ref.name}" không hợp lệ. Dùng male_1, female_1, male_2, ...`);
+      throw new Error(tr('invalid_voice', { name: ref.name }));
     }
-    if (seen.has(name)) throw new Error(`Tên voice bị trùng: ${name}`);
+    if (seen.has(name)) throw new Error(tr('duplicate_voice', { name }));
     seen.add(name);
     fd.append('voice_ref_names', name);
     fd.append('voice_ref_texts', ref.text || '');
@@ -245,17 +246,17 @@ function applySettings(data) {
 
 function saveSettings() {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(collectSettings(), null, 2));
-  showToast('Đã lưu settings vào trình duyệt. File upload/API key không được lưu.');
+  showToast(tr('settings_saved'));
 }
 
 function loadSettings() {
   const raw = localStorage.getItem(SETTINGS_KEY);
   if (!raw) {
-    showToast('Chưa có settings đã lưu.');
+    showToast(tr('settings_missing'));
     return;
   }
   const count = applySettings(JSON.parse(raw));
-  showToast(`Đã load ${count} trường settings.`);
+  showToast(tr('settings_loaded', { count }));
 }
 
 function exportSettings() {
@@ -268,7 +269,7 @@ function exportSettings() {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
-  showToast('Đã export settings JSON.');
+  showToast(tr('settings_exported'));
 }
 
 async function importSettings(file) {
@@ -277,36 +278,37 @@ async function importSettings(file) {
   const data = JSON.parse(text);
   const count = applySettings(data);
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(data, null, 2));
-  showToast(`Đã import và lưu ${count} trường settings.`);
+  showToast(tr('settings_imported', { count }));
   importSettingsInput.value = '';
 }
 
 function clearSettings() {
   localStorage.removeItem(SETTINGS_KEY);
-  showToast('Đã xóa settings đã lưu trong trình duyệt.');
+  showToast(tr('settings_cleared'));
 }
 
 async function loadEdgeVoices(refresh = false) {
   if (!edgeVoicesBody) return;
   const locale = edgeVoiceLocale?.value?.trim() || '';
-  edgeVoicesStatus.textContent = 'Đang tải danh sách voice từ edge-tts...';
-  edgeVoicesBody.innerHTML = '<tr><td colspan="4">Loading...</td></tr>';
+  edgeVoicesStatus.textContent = tr('voices_loading');
+  edgeVoicesBody.innerHTML = `<tr><td colspan="4">${escapeHtml(tr('loading'))}</td></tr>`;
   try {
     const res = await fetch(`/api/edge/voices?locale=${encodeURIComponent(locale)}&refresh=${refresh ? 'true' : 'false'}`);
     if (!res.ok) throw new Error(await res.text());
     const data = await res.json();
     renderEdgeVoices(data.voices || []);
-    edgeVoicesStatus.textContent = `Tìm thấy ${data.count || 0} voice${locale ? ` cho "${locale}"` : ''}.`;
+    const localeLabel = locale ? (window.I18n?.locale === 'en' ? ` for "${locale}"` : ` cho "${locale}"`) : '';
+    edgeVoicesStatus.textContent = tr('voices_found', { count: data.count || 0, locale: localeLabel });
   } catch (err) {
-    edgeVoicesStatus.textContent = `Không tải được voice list: ${err.message}`;
-    edgeVoicesBody.innerHTML = '<tr><td colspan="4">Không tải được danh sách voice. Kiểm tra pip install edge-tts và mạng.</td></tr>';
+    edgeVoicesStatus.textContent = tr('voices_failed', { error: err.message });
+    edgeVoicesBody.innerHTML = `<tr><td colspan="4">${escapeHtml(tr('voices_failed_help'))}</td></tr>`;
   }
 }
 
 function renderEdgeVoices(voices) {
   edgeVoicesBody.innerHTML = '';
   if (!voices.length) {
-    edgeVoicesBody.innerHTML = '<tr><td colspan="4">Không có voice phù hợp.</td></tr>';
+    edgeVoicesBody.innerHTML = `<tr><td colspan="4">${escapeHtml(tr('voices_empty'))}</td></tr>`;
     return;
   }
   for (const v of voices) {
@@ -321,12 +323,12 @@ function renderEdgeVoices(voices) {
     tr.querySelector('.use-primary').addEventListener('click', () => {
       const input = form.elements.namedItem('edge_voice');
       if (input) input.value = shortName;
-      showToast(`Đã chọn Edge voice chính: ${shortName}`);
+      showToast(tr('voice_primary', { name: shortName }));
     });
     tr.querySelector('.use-fallback').addEventListener('click', () => {
       const input = form.elements.namedItem('edge_fallback_voice');
       if (input) input.value = shortName;
-      showToast(`Đã chọn Edge fallback voice: ${shortName}`);
+      showToast(tr('voice_fallback', { name: shortName }));
     });
     edgeVoicesBody.appendChild(tr);
   }
@@ -353,7 +355,7 @@ function setSteps(current, status) {
 function renderDownloads(files) {
   downloads.innerHTML = '';
   if (!files || Object.keys(files).length === 0) {
-    downloads.innerHTML = '<p class="hint">Chưa có file output.</p>';
+    downloads.innerHTML = `<p class="hint">${escapeHtml(tr('no_outputs'))}</p>`;
     return;
   }
   const labels = {
@@ -483,7 +485,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
-  hint.textContent = 'Uploading and starting job...';
+  hint.textContent = tr('upload_starting');
   startBtn.disabled = true;
   autoLoadedFinal = false;
   logBox.textContent = '';
@@ -509,9 +511,9 @@ form.addEventListener('submit', async (e) => {
     connectEvents(currentJobId);
     if (pollTimer) clearInterval(pollTimer);
     pollTimer = setInterval(fetchStatus, 2500);
-    hint.textContent = `Started job ${currentJobId}`;
+    hint.textContent = tr('job_started', { id: currentJobId });
   } catch (err) {
-    hint.textContent = `Failed: ${err.message}`;
+    hint.textContent = tr('failed', { error: err.message });
     startBtn.disabled = false;
   }
 });
@@ -527,13 +529,13 @@ refreshSegmentsBtn.addEventListener('click', loadTimelineAndSegments);
 
 async function loadTimelineAndSegments() {
   if (!currentJobId) return;
-  segmentsBody.innerHTML = '<tr><td colspan="11">Loading...</td></tr>';
-  timeline.innerHTML = '<p class="hint">Loading timeline...</p>';
+  segmentsBody.innerHTML = `<tr><td colspan="11">${escapeHtml(tr('loading'))}</td></tr>`;
+  timeline.innerHTML = `<p class="hint">${escapeHtml(tr('timeline_loading'))}</p>`;
 
   const res = await fetch(`/api/jobs/${currentJobId}/segments?stage=final`);
   if (!res.ok) {
-    segmentsBody.innerHTML = '<tr><td colspan="11">Final segments chưa sẵn sàng.</td></tr>';
-    timeline.innerHTML = '<p class="hint">Timeline chưa sẵn sàng.</p>';
+    segmentsBody.innerHTML = `<tr><td colspan="11">${escapeHtml(tr('final_not_ready'))}</td></tr>`;
+    timeline.innerHTML = `<p class="hint">${escapeHtml(tr('timeline_not_ready'))}</p>`;
     return;
   }
   const rows = await res.json();
@@ -544,7 +546,7 @@ async function loadTimelineAndSegments() {
 function renderSegmentsTable(rows) {
   segmentsBody.innerHTML = '';
   if (!rows.length) {
-    segmentsBody.innerHTML = '<tr><td colspan="11">Không có segment.</td></tr>';
+    segmentsBody.innerHTML = `<tr><td colspan="11">${escapeHtml(tr('no_segments'))}</td></tr>`;
     return;
   }
   for (const s of rows) {
@@ -563,7 +565,7 @@ function renderSegmentsTable(rows) {
       <td class="dub"></td>
       <td>${formatTtsDur(s)}</td>
       <td>${escapeHtml(s.fit_method || '')}<br><span class="hint">ratio ${s.fit_ratio ?? ''}</span></td>
-      <td class="status-${escapeHtml(s.status || '')}">${escapeHtml(s.status || '')}${s.tts_truncated_suspected ? '<br><span class="danger-text">suspect short</span>' : ''}</td>
+      <td class="status-${escapeHtml(s.status || '')}">${escapeHtml(s.status || '')}${s.tts_truncated_suspected ? `<br><span class="danger-text">${escapeHtml(tr('suspect_short'))}</span>` : ''}</td>
     `;
     tr.children[6].textContent = s.source_text || '';
     tr.children[7].textContent = s.adapted_text || s.target_text || '';
@@ -575,7 +577,7 @@ function renderTimeline(rows) {
   timeline.innerHTML = '';
   const usable = rows.filter(s => Number.isFinite(Number(s.start_ms)));
   if (!usable.length) {
-    timeline.innerHTML = '<p class="hint">Không có dữ liệu timeline.</p>';
+    timeline.innerHTML = `<p class="hint">${escapeHtml(tr('no_timeline'))}</p>`;
     return;
   }
 
@@ -593,8 +595,8 @@ function renderTimeline(rows) {
   timelineSummary.innerHTML = `
     <div class="summary-card"><b>${usable.length}</b><span>segments</span></div>
     <div class="summary-card"><b>${ok}</b><span>ok</span></div>
-    <div class="summary-card"><b>${extended}</b><span>audio dài hơn subtitle gốc</span></div>
-    <div class="summary-card"><b>${overAvail}</b><span>vượt available/chạm câu sau</span></div>
+    <div class="summary-card"><b>${extended}</b><span>${escapeHtml(tr('audio_over'))}</span></div>
+    <div class="summary-card"><b>${overAvail}</b><span>${escapeHtml(tr('over_available'))}</span></div>
   `;
 
   const frag = document.createDocumentFragment();
@@ -685,24 +687,24 @@ function fmtDate(ts) {
 
 async function loadJobsHistory() {
   if (!jobsTableBody) return;
-  jobHistoryStatus.textContent = 'Đang tải job history...';
-  jobsTableBody.innerHTML = '<tr><td colspan="7">Loading...</td></tr>';
+  jobHistoryStatus.textContent = tr('jobs_loading');
+  jobsTableBody.innerHTML = `<tr><td colspan="7">${escapeHtml(tr('loading'))}</td></tr>`;
   try {
     const res = await fetch('/api/jobs');
     if (!res.ok) throw new Error(await res.text());
     const rows = await res.json();
     renderJobsHistory(rows);
-    jobHistoryStatus.textContent = `Tìm thấy ${rows.length} job.`;
+    jobHistoryStatus.textContent = tr('jobs_found', { count: rows.length });
   } catch (err) {
-    jobHistoryStatus.textContent = `Không tải được jobs: ${err.message}`;
-    jobsTableBody.innerHTML = '<tr><td colspan="7">Không tải được job history.</td></tr>';
+    jobHistoryStatus.textContent = tr('jobs_failed', { error: err.message });
+    jobsTableBody.innerHTML = `<tr><td colspan="7">${escapeHtml(tr('jobs_failed', { error: err.message }))}</td></tr>`;
   }
 }
 
 function renderJobsHistory(rows) {
   jobsTableBody.innerHTML = '';
   if (!rows.length) {
-    jobsTableBody.innerHTML = '<tr><td colspan="7">Chưa có job nào.</td></tr>';
+    jobsTableBody.innerHTML = `<tr><td colspan="7">${escapeHtml(tr('jobs_empty'))}</td></tr>`;
     return;
   }
   for (const j of rows) {
@@ -750,9 +752,9 @@ async function loadOldJob(jobId) {
     jobDetailBox.textContent = JSON.stringify(detail, null, 2);
     if ((snap.files || {}).segments_final_json) await loadTimelineAndSegments();
     await loadJobsHistory();
-    showToast(`Đã load job ${jobId}.`);
+    showToast(tr('job_loaded', { id: jobId }));
   } catch (err) {
-    showToast(`Không load được job: ${err.message}`);
+    showToast(tr('job_load_failed', { error: err.message }));
   }
 }
 
@@ -766,7 +768,7 @@ function redactConfigForDisplay(cfg) {
 async function resumeSelectedJob() {
   const jobId = selectedHistoryJobId || currentJobId;
   if (!jobId) {
-    showToast('Chưa chọn job để resume.');
+    showToast(tr('resume_missing'));
     return;
   }
   const fd = new FormData();
@@ -786,9 +788,9 @@ async function resumeSelectedJob() {
     connectEvents(currentJobId);
     if (pollTimer) clearInterval(pollTimer);
     pollTimer = setInterval(fetchStatus, 2500);
-    showToast(`Đang resume job ${jobId} từ ${resumeFromSelect?.value || 'auto'}.`);
+    showToast(tr('resuming', { id: jobId, stage: resumeFromSelect?.value || 'auto' }));
   } catch (err) {
-    showToast(`Resume failed: ${err.message}`);
+    showToast(tr('resume_failed', { error: err.message }));
   } finally {
     resumeJobBtn.disabled = false;
   }
@@ -802,12 +804,14 @@ else setupCompactWorkspace();
 
 function initTooltips() {
   document.querySelectorAll('.tip[data-tip]').forEach(tip => {
+    bootstrap.Tooltip.getInstance(tip)?.dispose();
     tip.tabIndex = 0;
     tip.title = tip.dataset.tip;
-    tip.setAttribute('aria-label', `Giải thích tham số: ${tip.dataset.tip}`);
+    tip.setAttribute('aria-label', tr('parameter_help', { text: tip.dataset.tip }));
     new bootstrap.Tooltip(tip, { container: 'body', trigger: 'hover focus click' });
   });
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initTooltips);
 else initTooltips();
+document.addEventListener('i18n:change', initTooltips);
