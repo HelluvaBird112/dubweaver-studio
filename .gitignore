@@ -1,0 +1,63 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments and local package state
+.venv/
+venv/
+env/
+pip-wheel-metadata/
+*.egg-info/
+
+# Secrets and local environment overrides
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+.netrc
+.npmrc
+.pypirc
+credentials.json
+service-account*.json
+id_rsa
+id_ed25519
+
+# Runtime data and generated media
+jobs/*
+!jobs/.gitkeep
+dub_work/
+uploads/
+outputs/
+*.log
+
+# Model/tool caches
+.cache/
+huggingface-cache/
+models/
+
+# CLIProxyAPI credentials, private config and logs
+docker/cliproxy/config.yaml
+docker/cliproxy/auths/*
+!docker/cliproxy/auths/.gitkeep
+docker/cliproxy/logs/*
+!docker/cliproxy/logs/.gitkeep
+
+# Editors and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Build artifacts
+build/
+dist/

@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>VoxCPM2 Dubbing Studio v4.5</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/style.css?v=5.3.0" />
+</head>
+<body>
+  <main class="page">
+    <header class="hero glass">
+      <div class="hero-copy">
+        <div class="eyebrow">FastAPI / uvicorn · VoxCPM2 · ffmpeg</div>
+        <h1>VoxCPM2 Dubbing Studio <span class="version-pill">v4.5</span></h1>
+        <p>Upload, lồng tiếng và theo dõi pipeline trong một workspace gọn nhẹ.</p>
+      </div>
+      <div class="hero-actions">
+        <button type="button" id="openJobsBtn" class="secondary"><span aria-hidden="true">↻</span> Lịch sử</button>
+        <button type="button" id="openTimelineBtn" class="secondary"><span aria-hidden="true">⌁</span> Timeline QA</button>
+      </div>
+    </header>
+
+
+    <section class="card job-history-card">
+      <div class="monitor-head">
+        <div>
+          <h2>Job history / resume</h2>
+          <p>Load lại job cũ để xem output/log/metadata, hoặc resume job fail từ file trung gian đã có.</p>
+        </div>
+        <div class="button-row small">
+          <select id="resumeFromSelect" title="Resume stage">
+            <option value="auto">auto</option>
+            <option value="tts">retry TTS / failed lines</option>
+            <option value="mix">resume mix/background separation</option>
+            <option value="mux">resume mux only</option>
+            <option value="translate">resume translation</option>
+          </select>
+          <button type="button" id="refreshJobsBtn" class="secondary">Refresh jobs</button>
+          <button type="button" id="resumeJobBtn">Resume selected</button>
+        </div>
+      </div>
+      <p class="hint">Khi resume job dùng LLM mà API key cũ không được lưu, nhập lại API key ở form trước khi bấm Resume. Resume sẽ dùng lại uploads/workdir cũ và chỉ chạy lại pass cần thiết.</p>
+      <div id="jobHistoryStatus" class="hint">Chưa tải job history.</div>
+      <div class="table-wrap compact">
+        <table id="jobsTable">
+          <thead><tr><th></th><th>Job</th><th>Status</th><th>Created</th><th>Pass</th><th>Files</th><th>Actions</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <details class="job-detail-box">
+        <summary>Loaded job details</summary>
+        <pre id="jobDetailBox" class="log small-log">Chọn Load ở một job để xem thông tin.</pre>
+      </details>
+    </section>
+
+    <section class="layout">
+      <form id="jobForm" class="card form-card">
+        <div class="card-head compact-head">
+          <div>
+            <div class="eyebrow">New dubbing job</div>
+            <h2>Tệp đầu vào</h2>
+          </div>
+          <button type="button" id="openSettingsBtn" class="secondary icon-button"><span aria-hidden="true">⚙</span> Thiết lập</button>
+        </div>
+
+        <div class="settings-toolbar">
+          <div>
+            <b>Saved settings</b>
+            <span class="hint">Lưu cấu hình vào trình duyệt. File upload và API key không được lưu để tránh lộ dữ liệu.</span>
+          </div>
+          <div class="button-row small">
+            <button type="button" id="saveSettingsBtn" class="secondary">Save settings</button>
+            <button type="button" id="loadSettingsBtn" class="secondary">Load settings</button>
+            <button type="button" id="exportSettingsBtn" class="secondary">Export JSON</button>
+            <label class="import-settings-btn secondary" for="importSettingsInput">Import JSON</label>
+            <input id="importSettingsInput" type="file" accept="application/json,.json" hidden />
+            <button type="button" id="clearSettingsBtn" class="secondary danger-soft">Clear saved</button>
+          </div>
+        </div>
+
+        <details open class="section-box input-section">
+          <summary>Video, phụ đề & giọng mẫu</summary>
+          <label>Video file <span class="tip" data-tip="Video gốc. Nên dùng mp4/h264 để mux nhanh bằng stream copy.">?</span>
+            <input name="video" type="file" accept="video/*,.mp4,.mov,.mkv,.webm" required />
+          </label>
+          <div class="two-col">
+            <label>Subtitle source <span class="tip" data-tip="Upload file có sẵn hoặc để faster-whisper tự nghe audio trong video và tạo SRT.">?</span>
+              <select name="subtitle_source" id="subtitleSource">
+                <option value="upload">Upload subtitle file</option>
+                <option value="whisper">Generate from video (Whisper)</option>
+              </select>
+            </label>
+            <label id="subtitleUploadField">Subtitle file <span class="tip" data-tip="Hỗ trợ .srt/.vtt và .ass basic. Không bắt buộc khi chọn Whisper.">?</span>
+              <input name="subs" id="subtitleFile" type="file" accept=".srt,.vtt,.ass,.ssa,.txt" required />
+            </label>
+          </div>
+          <div id="whisperOptions" class="multi-voice-box is-hidden">
+            <div class="multi-voice-head">
+              <div>
+                <b>Whisper transcription</b>
+                <p class="hint">Chạy local bằng <code>faster-whisper</code>. Lần đầu model sẽ được tải về cache; model càng lớn càng chính xác nhưng cần nhiều VRAM/RAM hơn.</p>
+              </div>
+            </div>
+            <div class="two-col">
+              <label>Model
+                <select name="whisper_model">
+                  <option value="tiny">tiny</option>
+                  <option value="base">base</option>
+                  <option value="small" selected>small</option>
+                  <option value="medium">medium</option>
+                  <option value="large-v3">large-v3</option>
+                </select>
+              </label>
+              <label>Source language <span class="tip" data-tip="Để trống để Whisper tự nhận diện; hoặc nhập vi, zh, en, ja, th…">?</span>
+                <input name="whisper_language" placeholder="auto" />
+              </label>
+              <label>Device
+                <select name="whisper_device">
+                  <option value="auto">auto</option>
+                  <option value="cuda">CUDA / GPU</option>
+                  <option value="cpu">CPU</option>
+                </select>
+              </label>
+              <label>Compute type <span class="tip" data-tip="GPU thường dùng float16; CPU thường dùng int8; default để CTranslate2 tự chọn.">?</span>
+                <select name="whisper_compute_type">
+                  <option value="default">default</option>
+                  <option value="float16">float16</option>
+                  <option value="int8_float16">int8_float16</option>
+                  <option value="int8">int8</option>
+                  <option value="float32">float32</option>
+                </select>
+              </label>
+              <label>Beam size
+                <input name="whisper_beam_size" type="number" min="1" max="20" value="5" />
+              </label>
+              <label class="checkbox-row"><input name="whisper_vad_filter" type="checkbox" value="true" checked /> VAD filter <span class="tip" data-tip="Bỏ các khoảng im lặng trước khi nhận dạng, thường nên bật.">?</span></label>
+            </div>
+            <label>Whisper initial prompt <span class="tip" data-tip="Gợi ý ngôn ngữ, tên riêng và thuật ngữ để Whisper chép chính xác hơn; không dùng để gắn speaker.">?</span>
+              <textarea name="whisper_initial_prompt" rows="3" placeholder="Ví dụ: Tên nhân vật: Tiểu Tuệ, Thẩm Trú. Nội dung là phim hiện đại tiếng Trung."></textarea>
+            </label>
+          </div>
+          <div class="multi-voice-box">
+            <label class="checkbox-row"><input name="auto_speaker_tags" id="autoSpeakerTags" type="checkbox" value="true" /> Tự gắn <code>[male_1]</code>, <code>[female_1]</code>… bằng LLM</label>
+            <p class="hint">LLM suy luận speaker từ transcript, Character map và bối cảnh rồi chỉ chọn trong các voice ref đã upload. Cần chọn OpenAI, Gemini hoặc CLIProxyAPI. Đây không phải diarization âm học nên nên kiểm tra file tagged SRT trước khi xuất bản.</p>
+            <label>Custom speaker-tag prompt <span class="tip" data-tip="Để trống sẽ dùng prompt mặc định. Nội dung nhập tại đây được nối thêm để mô tả nhân vật hoặc quy tắc chuyển lượt thoại.">?</span>
+              <textarea name="speaker_prompt" rows="4" placeholder="Ví dụ: male_1 là Minh, female_1 là Lan. Các câu gọi ‘anh Minh’ thường do Lan nói. Người dẫn chuyện dùng male_2."></textarea>
+            </label>
+          </div>
+          <label>Default reference voice/audio <span class="tip" data-tip="Giọng mặc định cho phụ đề không có tag hoặc khi không tìm được fallback theo giới tính. Multi-speaker reference bên dưới được ưu tiên khi có tag [male_N]/[female_N].">?</span>
+            <input name="reference_audio" type="file" accept="audio/*,.wav,.mp3,.m4a,.flac" />
+          </label>
+          <label>Default reference text <span class="tip" data-tip="Transcript CHÍNH XÁC của default reference audio. Nếu không chắc chính xác 100%, để trống và dùng clone mode reference.">?</span>
+            <input name="reference_text" type="text" placeholder="Transcript đúng từng chữ của audio mẫu, nếu có" />
+          </label>
+          <div class="multi-voice-box">
+            <div class="multi-voice-head">
+              <div>
+                <b>Multi-speaker voice references</b>
+                <p class="hint">Chọn nhiều file rồi đặt tên <code>male_1</code>, <code>female_1</code>, <code>male_2</code>… Tag đầu mỗi phụ đề sẽ chọn đúng giọng. Ví dụ <code>[male_1000]</code> không tồn tại sẽ dùng <code>male_1</code>.</p>
+              </div>
+              <label class="import-settings-btn secondary" for="voiceRefsInput">Thêm voice refs</label>
+            </div>
+            <input id="voiceRefsInput" type="file" accept="audio/*,.wav,.mp3,.m4a,.flac" multiple hidden />
+            <div id="voiceRefsList" class="voice-refs-list"><p class="hint">Chưa chọn multi-speaker reference.</p></div>
+          </div>
+        </details>
+
+        <details class="section-box">
+          <summary>2. LLM dịch/adapt / auto rewrite</summary>
+          <p class="section-help">Provider = none sẽ đọc trực tiếp text trong SRT/translation JSON. OpenAI, Gemini hoặc CLIProxyAPI sẽ tự dịch và rewrite câu quá dài. Với tiếng Việt, pipeline tự chuyển số 0-9 thành chữ trước khi TTS. Nếu dịch Trung → Việt, nên điền Context + Character map để khóa bối cảnh, giới tính và xưng hô.</p>
+          <div class="two-col">
+            <label>Provider <span class="tip" data-tip="Chọn OpenAI, Gemini hoặc CLIProxyAPI để tự dịch và batch rewrite câu quá dài. Chọn none để dùng nguyên subtitle hoặc translation JSON.">?</span>
+              <select name="llm_provider">
+                <option value="none">none</option>
+                <option value="openai">OpenAI</option>
+                <option value="gemini">Gemini</option>
+                <option value="cliproxyapi">CLIProxyAPI</option>
+              </select>
+            </label>
+            <label>Model <span class="tip" data-tip="OpenAI ví dụ gpt-5-mini; Gemini ví dụ gemini-2.5-flash; CLIProxyAPI dùng đúng model ID mà endpoint /v1/models trả về.">?</span>
+              <input name="llm_model" value="gpt-5-mini" />
+            </label>
+          </div>
+          <label>API key / proxy token <span class="tip" data-tip="Key chỉ truyền vào env của process job, file run_config.safe.json sẽ che bằng ***. CLIProxyAPI không bật xác thực có thể để trống.">?</span>
+            <input name="api_key" type="password" autocomplete="off" placeholder="OpenAI, Gemini hoặc CLIProxyAPI token" />
+          </label>
+          <label class="cliproxy-field">CLIProxyAPI Base URL <span class="tip" data-tip="Endpoint OpenAI-compatible của CLIProxyAPI, thường là http://127.0.0.1:8317/v1. Giữ /v1 ở cuối URL.">?</span>
+            <input name="cliproxy_base_url" type="url" value="http://127.0.0.1:8317/v1" placeholder="http://127.0.0.1:8317/v1" />
+          </label>
+          <div class="two-col">
+            <label>Target language <span class="tip" data-tip="Ví dụ vi/en/th. Prompt mặc định tối ưu tốt nhất cho tiếng Việt vì max_words_hint ≈ số âm tiết/từ.">?</span>
+              <input name="target_lang" value="vi" />
+            </label>
+            <label>LLM batch size <span class="tip" data-tip="Số segment gửi trong một lần gọi LLM. Khuyên dùng 10–15 cho video short; giảm xuống 5–8 nếu LLM hay lỗi JSON.">?</span>
+              <input name="llm_batch_size" type="number" min="1" max="100" value="12" />
+            </label>
+          </div>
+          <label>Translation JSON/SRT đã dịch sẵn <span class="tip" data-tip="Nhận JSON hoặc SRT/VTT/ASS có tag [male_1]/[female_1] ở đầu câu. Tag được dùng để chọn voice và bị loại trước khi TTS đọc.">?</span>
+            <input name="translation_json" type="file" accept=".json,.srt,.vtt,.ass,.ssa,.txt" />
+          </label>
+          <label>Translation context / bối cảnh câu chuyện <span class="tip" data-tip="Đưa bối cảnh vào prompt dịch và prompt rewrite. Dùng để nói rõ ai là nam/nữ, quan hệ nhân vật, thời điểm, nghề nghiệp, giọng văn, tóm tắt đoạn trước. Rất quan trọng với tiếng Trung vì đại từ dễ mơ hồ.">?</span>
+            <textarea name="translation_context_text" rows="5" placeholder="Ví dụ:
+Bối cảnh: nữ chính Tiểu Tuệ chuyển đến Đồng Lý sau biến cố của bố. Bố là bác sĩ nam. Chị Vương là phụ nữ lớn tuổi, bạn/đồng đội cũ của gia đình. Thẩm Trú là nam. Không đổi Thẩm Trú thành cô ấy. Văn phong hiện đại, đời thường, câu ngắn để lồng tiếng."></textarea>
+          </label>
+          <label>Upload context file <span class="tip" data-tip="File .txt/.json/.md chứa tóm tắt cốt truyện, danh sách nhân vật, timeline, quan hệ. Text nhập trong UI được ưu tiên hơn file upload.">?</span>
+            <input name="translation_context_file" type="file" accept=".txt,.json,.md" />
+          </label>
+          <label>Glossary / xưng hô / tên riêng <span class="tip" data-tip="Dùng để khóa cách dịch tên riêng, xưng hô, thuật ngữ. Ví dụ: 师父 = sư phụ; 少爷 = thiếu gia.">?</span>
+            <textarea name="glossary_text" rows="4" placeholder="师父 = sư phụ&#10;少爷 = thiếu gia&#10;我/你 trong cổ trang = ta/ngươi"></textarea>
+          </label>
+          <label>Character map / khóa giới tính & xưng hô <span class="tip" data-tip="Quan trọng khi dịch Trung → Việt. Khóa gender để LLM không đổi anh ấy/cô ấy. Nếu không chắc giới tính, app sẽ yêu cầu dùng tên/chức danh thay vì đoán đại từ.">?</span>
+            <textarea name="character_map_text" rows="6" placeholder="Ví dụ:
+小慧 = Tiểu Tuệ | female | xưng hô: con/cô bé | không dịch thành anh ấy
+沈驻 = Thẩm Trú | male | xưng hô: anh ấy/anh ta
+王姐 = chị Vương | female | người lớn tuổi hơn, xưng chị/em
+父亲/爸爸 = bố | male | xưng bố/con
+他 nếu không rõ người chỉ tới ai: dùng tên riêng hoặc 'người đó', không đoán anh ấy/cô ấy"></textarea>
+          </label>
+          <label>Upload character map file <span class="tip" data-tip="File .txt/.json/.md chứa danh sách nhân vật, giới tính, cách gọi và quan hệ. Text nhập trong UI được ưu tiên hơn file upload.">?</span>
+            <input name="character_map_file" type="file" accept=".txt,.json,.md" />
+          </label>
+          <label>Upload glossary file <span class="tip" data-tip="Nếu vừa nhập glossary text vừa upload file, text trong UI sẽ được ưu tiên.">?</span>
+            <input name="glossary_file" type="file" accept=".txt,.json,.md" />
+          </label>
+          <label>Custom translate/adapt prompt <span class="tip" data-tip="Prompt này được append vào prompt mặc định. Dùng để chỉnh genre, xưng hô, mức độ rút gọn, văn phong.">?</span>
+            <textarea name="translate_prompt" rows="5" placeholder="Ví dụ: Văn phong tiên hiệp, xưng hô ta/ngươi, câu thoại cực ngắn, không dùng từ hiện đại."></textarea>
+          </label>
+          <label>Custom rewrite-shorter prompt <span class="tip" data-tip="Dùng riêng khi TTS đo được câu quá dài. Khuyên viết quy tắc cắt: bỏ trạng ngữ, giữ ý đe dọa, giữ tên riêng.">?</span>
+            <textarea name="rewrite_prompt" rows="4" placeholder="Ví dụ: Khi quá dài, ưu tiên giữ ý đe dọa và quan hệ nhân vật, cắt trạng ngữ trước."></textarea>
+          </label>
+        </details>
+
+        <details class="section-box">
+          <summary>3. TTS backend: VoxCPM2 / Edge TTS / custom command</summary>
+          <div class="two-col">
+            <label>TTS backend <span class="tip" data-tip="voxcpm dùng clone giọng/ref voice. edge dùng Microsoft Edge online TTS qua package edge-tts, nhanh và ổn định nhưng không clone giọng. command dùng wrapper CLI riêng của bạn.">?</span>
+              <select name="tts_backend">
+                <option value="voxcpm">Python voxcpm package</option>
+                <option value="edge">Edge TTS / Microsoft Neural voices</option>
+                <option value="command">Custom CLI command</option>
+              </select>
+            </label>
+            <label>VoxCPM model/path <span class="tip" data-tip="Model Hugging Face hoặc path local. Mặc định openbmb/VoxCPM2.">?</span>
+              <input name="voxcpm_model" value="openbmb/VoxCPM2" />
+            </label>
+          </div>
+          <label>Custom TTS command <span class="tip" data-tip="Bắt buộc khi chọn command. Placeholder: {text_file}, {out_wav}, {speaker}, {text}.">?</span>
+            <input name="tts_command" placeholder="python my_tts.py --text-file {text_file} --out {out_wav}" />
+          </label>
+          <div class="edge-panel">
+            <h4>Edge TTS settings</h4>
+            <p class="section-help">Edge TTS không dùng reference voice, nhưng nhanh và thường đọc tiếng Việt/số ổn hơn. Cài bằng <code>pip install edge-tts</code>.</p>
+            <div class="edge-voice-browser">
+              <div class="voice-browser-head">
+                <div>
+                  <h5>Edge voice browser</h5>
+                  <p class="hint">Xem danh sách voice mà edge-tts hỗ trợ, tìm theo locale như <code>vi-VN</code>, <code>en-US</code>, <code>zh-CN</code>. Chọn voice rồi bấm dùng làm voice chính hoặc fallback.</p>
+                </div>
+                <div class="button-row small">
+                  <input id="edgeVoiceLocale" type="text" value="vi-VN" placeholder="locale / keyword" />
+                  <button type="button" id="loadEdgeVoicesBtn" class="secondary">Load voices</button>
+                  <button type="button" id="refreshEdgeVoicesBtn" class="secondary">Refresh</button>
+                </div>
+              </div>
+              <div id="edgeVoicesStatus" class="hint">Chưa tải danh sách voice.</div>
+              <div class="voice-list-wrap">
+                <table id="edgeVoicesTable" class="voice-table">
+                  <thead><tr><th>Voice</th><th>Locale</th><th>Gender</th><th>Use</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="two-col">
+              <label>Edge voice <span class="tip" data-tip="Tên voice của edge-tts. Tiếng Việt thường dùng vi-VN-HoaiMyNeural hoặc vi-VN-NamMinhNeural. Có thể kiểm tra bằng command: edge-tts --list-voices | grep vi-VN">?</span>
+                <input name="edge_voice" value="vi-VN-HoaiMyNeural" />
+              </label>
+              <label>Edge rate <span class="tip" data-tip="Tốc độ nói theo phần trăm, ví dụ +0%, -10%, +15%. Với dubbing nên để +0% hoặc +5%, pipeline sẽ fit bằng atempo nếu cần.">?</span>
+                <input name="edge_rate" value="+0%" />
+              </label>
+            </div>
+            <div class="two-col">
+              <label>Edge volume <span class="tip" data-tip="Âm lượng voice trước khi mix, ví dụ +0%, -10%, +20%. Thường giữ +0%, loudnorm sẽ xử lý sau.">?</span>
+                <input name="edge_volume" value="+0%" />
+              </label>
+              <label>Edge pitch <span class="tip" data-tip="Cao độ voice, ví dụ +0Hz, -5Hz, +3Hz. Đổi quá nhiều sẽ nghe giả.">?</span>
+                <input name="edge_pitch" value="+0Hz" />
+              </label>
+            </div>
+            <div class="two-col">
+              <label>Edge fallback voice <span class="tip" data-tip="Nếu Edge TTS bị No audio was received với voice chính, app sẽ thử voice fallback. Tiếng Việt nên dùng voice còn lại: NamMinh hoặc HoaiMy.">?</span>
+                <input name="edge_fallback_voice" value="vi-VN-NamMinhNeural" />
+              </label>
+              <label>Edge retries <span class="tip" data-tip="Số lần thử lại khi Edge TTS trả NoAudioReceived hoặc mạng chập chờn. Khuyên 4–6.">?</span>
+                <input name="edge_retries" type="number" min="1" value="5" />
+              </label>
+            </div>
+            <div class="two-col">
+              <label>Retry delay sec <span class="tip" data-tip="Độ trễ tăng dần giữa các lần retry. Khuyên 2–4 giây để tránh throttle từ Edge service.">?</span>
+                <input name="edge_retry_delay" type="number" step="0.5" min="0" value="2.5" />
+              </label>
+              <label>Request delay sec <span class="tip" data-tip="Khoảng nghỉ tối thiểu giữa hai request Edge TTS. Nếu nhiều câu lỗi NoAudioReceived, tăng lên 1.5–3 giây.">?</span>
+                <input name="edge_request_delay" type="number" step="0.2" min="0" value="1.0" />
+              </label>
+            </div>
+          </div>
+          <div class="three-col">
+            <label>cfg <span class="tip" data-tip="Guidance scale của VoxCPM. Khuyên 2.0. Nếu clone giọng dao động, thử 2.2–2.6; quá cao có thể artifact.">?</span>
+              <input name="voxcpm_cfg" type="number" step="0.1" value="2.0" />
+            </label>
+            <label>steps <span class="tip" data-tip="Số bước inference. Khuyên 12–20 khi cần ổn định giọng hơn; 10 nhanh hơn nhưng có thể dao động nhiều hơn.">?</span>
+              <input name="voxcpm_steps" type="number" min="1" value="16" />
+            </label>
+            <label>TTS seed <span class="tip" data-tip="Seed cố định trước mỗi lần sinh. Giúp giảm biến thiên timbre giữa các câu. Để -1 nếu muốn tắt seeding.">?</span>
+              <input name="tts_seed" type="number" value="1234" />
+            </label>
+          </div>
+          <div class="three-col">
+            <label>Clone mode <span class="tip" data-tip="reference: chỉ dùng reference_wav_path, ổn nếu không có transcript. hifi: dùng cả reference_wav_path + prompt_wav_path + prompt_text, chỉ nên dùng khi reference text chính xác. auto: reference, cộng prompt nếu có reference text.">?</span>
+              <select name="clone_mode">
+                <option value="auto">auto</option>
+                <option value="reference">reference only</option>
+                <option value="hifi">hi-fi reference + prompt</option>
+                <option value="prompt">prompt continuation only</option>
+                <option value="none">no clone</option>
+              </select>
+            </label>
+            <label class="checkbox-row"><input name="strict_voice_lock" type="checkbox" value="true" checked /> Strict voice lock <span class="tip" data-tip="Thêm instruction cố định 'same speaker as reference audio' vào mọi câu, giúp giảm đổi giọng giữa các segment.">?</span></label>
+            <label class="checkbox-row"><input name="reference_preprocess" type="checkbox" value="true" checked /> Preprocess ref <span class="tip" data-tip="Tự chuyển reference audio về WAV mono 16k + loudnorm. Nên bật để voice embedding ổn định hơn, nhất là mp3/m4a.">?</span></label>
+          </div>
+          <label class="checkbox-row"><input name="load_denoiser" type="checkbox" value="true" /> Load denoiser <span class="tip" data-tip="Bật nếu bản VoxCPM hỗ trợ và audio có noise/artifact. Tốn thêm tài nguyên.">?</span></label>
+          <label>Voice description/style <span class="tip" data-tip="Bản mới prepend style này vào text theo cú pháp VoxCPM '(...)text'. Dùng mô tả ngắn, ổn định; đừng đổi giới tính/tuổi nếu khác reference.">?</span>
+            <textarea name="voice_description" rows="3" placeholder="natural Vietnamese male dubbing, calm but expressive, same timbre"></textarea>
+          </label>
+        </details>
+
+        <details open class="section-box">
+          <summary>4. Timing / fitting</summary>
+          <p class="section-help">Preset mặc định phù hợp video short Trung Quốc: segment ngắn, tránh gộp quá dài, ưu tiên rewrite trước khi ép tốc độ.</p>
+          <div class="three-col">
+            <label>merge gap ms <span class="tip" data-tip="Gộp cue liền nhau nếu gap nhỏ và câu trước chưa kết thúc mạnh. Video short nên dùng 150–250ms; quá cao dễ gộp nhiều lượt thoại thành một câu rất dài.">?</span>
+              <input name="merge_gap_ms" type="number" value="220" />
+            </label>
+            <label>max segment ms <span class="tip" data-tip="Giới hạn độ dài một segment trước khi gửi TTS. Khuyên 3000–4500ms cho VoxCPM2; tránh đoạn 10–20s khiến model sinh thiếu hoặc trim sai.">?</span>
+              <input name="max_segment_ms" type="number" value="4200" />
+            </label>
+            <label>max segment cues <span class="tip" data-tip="Giới hạn số cue subtitle được gộp vào một segment. Khuyên 2–3 cho video thoại nhanh; tăng nếu subtitle bị cắt vụn nhưng cùng một câu thật.">?</span>
+              <input name="max_segment_cues" type="number" value="3" />
+            </label>
+          </div>
+          <div class="three-col">
+            <label>max source chars <span class="tip" data-tip="Giới hạn số ký tự tiếng Trung nguồn trong một segment. Khuyên 30–45. Tham số này chống lỗi gộp quá dài khi phụ đề không có dấu câu.">?</span>
+              <input name="max_source_chars" type="number" value="42" />
+            </label>
+            <label>guard ms <span class="tip" data-tip="Khoảng đệm an toàn trước câu kế tiếp. Khuyên 120–180ms để tránh chồng thoại.">?</span>
+              <input name="guard_ms" type="number" value="120" />
+            </label>
+            <label>max extend ms <span class="tip" data-tip="Cho phép câu mượn khoảng trống sau subtitle gốc. Khuyên 450–700ms; tăng quá cao dễ cảm giác lệch hình.">?</span>
+              <input name="max_extend_ms" type="number" value="450" />
+            </label>
+          </div>
+          <div class="three-col">
+            <label>speech rate <span class="tip" data-tip="Ước lượng số từ/âm tiết mỗi giây để LLM biết câu nên ngắn bao nhiêu. Tiếng Việt khuyên 4.0–4.8.">?</span>
+              <input name="speech_rate" type="number" step="0.1" value="4.5" />
+            </label>
+            <label>max atempo <span class="tip" data-tip="Nếu TTS chỉ dài hơn nhẹ, speed up tới mức này trước khi rewrite. Khuyên 1.12–1.18.">?</span>
+              <input name="max_atempo" type="number" step="0.01" value="1.18" />
+            </label>
+            <label>emergency atempo <span class="tip" data-tip="Sau batch rewrite vẫn dài, có thể speed up tới mức này. Khuyên 1.25–1.35; cao hơn nghe gấp.">?</span>
+              <input name="emergency_atempo" type="number" step="0.01" value="1.35" />
+            </label>
+          </div>
+          <div class="two-col">
+            <label>rewrite rounds <span class="tip" data-tip="Số vòng batch rewrite cho các câu fail duration. Khuyên 2; dùng 3 nếu muốn ít force speed hơn.">?</span>
+              <input name="max_rewrite_rounds" type="number" value="3" />
+            </label>
+            <label class="checkbox-row"><input name="force_fit" type="checkbox" value="true" /> Force fit <span class="tip" data-tip="Ép fit bằng atempo dù vượt emergency. Chỉ bật khi muốn tự động ra video bằng mọi giá.">?</span></label>
+          </div>
+        </details>
+
+        <details class="section-box">
+          <summary>5. Audio mix / background separation</summary>
+          <p class="section-help">Muốn giữ nhạc nền/SFX nhưng bỏ giọng Trung gốc, chọn Demucs no-vocals. Cách này tốt hơn việc chỉ hạ âm lượng toàn bộ audio gốc.</p>
+          <div class="two-col">
+            <label>Mix mode <span class="tip" data-tip="duck: giảm tiếng gốc khi dub nói; lower_original: giảm cả track gốc; replace: bỏ audio gốc; separate_background: dùng Demucs tách no-vocals từ video cũ rồi mix với dub; background_file: dùng file no-vocals bạn upload.">?</span>
+              <select name="mix_mode">
+                <option value="duck">duck original when dub speaks</option>
+                <option value="separate_background">separate background/no-vocals with Demucs</option>
+                <option value="background_file">use uploaded background/no-vocals file</option>
+                <option value="lower_original">lower original full track</option>
+                <option value="replace">replace original audio</option>
+              </select>
+            </label>
+            <label>Background/original volume <span class="tip" data-tip="Âm lượng nhạc nền/no-vocals hoặc audio gốc. Với Demucs/background file khuyên 0.65–0.9; với duck/lower original khuyên 0.2–0.45 nếu còn voice gốc.">?</span>
+              <input name="original_volume" type="number" min="0" max="1.5" step="0.05" value="0.75" />
+            </label>
+          </div>
+          <div class="two-col">
+            <label>Demucs model <span class="tip" data-tip="Model dùng cho mix mode separate_background. htdemucs là mặc định cân bằng chất lượng/tốc độ. Cần cài: pip install demucs.">?</span>
+              <input name="separation_model" value="htdemucs" />
+            </label>
+            <label>Upload background/no-vocals audio <span class="tip" data-tip="Tùy chọn. Dùng khi bạn đã tự tách nhạc nền bằng UVR/Demucs ngoài app. Chọn mix mode background_file để dùng file này.">?</span>
+              <input name="background_audio" type="file" accept="audio/*,.wav,.mp3,.m4a,.flac" />
+            </label>
+          </div>
+        </details>
+
+        <div class="button-row sticky-actions">
+          <button type="submit" id="startBtn">Start dubbing job</button>
+          <button type="button" id="stopBtn" class="danger" disabled>Stop</button>
+        </div>
+        <p id="formHint" class="hint"></p>
+      </form>
+
+      <section class="monitor-stack">
+        <section class="card monitor-card">
+          <div class="monitor-head">
+            <div>
+              <h2>Progress</h2>
+              <p id="jobStatus">No job running</p>
+            </div>
+            <code id="jobId">-</code>
+          </div>
+
+          <ol class="steps" id="steps">
+            <li data-pass="1">Parse subtitle</li>
+            <li data-pass="2">Merge cues</li>
+            <li data-pass="3">Translate/adapt</li>
+            <li data-pass="4">Prepare TTS</li>
+            <li data-pass="5">TTS + trim + fit</li>
+            <li data-pass="6">Build dub WAV</li>
+            <li data-pass="7">Mix final audio</li>
+            <li data-pass="8">Mux video</li>
+            <li data-pass="9">Done</li>
+          </ol>
+
+          <div class="meter"><div id="meterBar"></div></div>
+          <p id="ttsProgress" class="hint">TTS: -</p>
+
+          <details class="compact-disclosure">
+            <summary>Live log</summary>
+            <pre id="logBox" class="log"></pre>
+          </details>
+
+          <h3>Outputs</h3>
+          <p class="hint">Sau khi job xong, tải video output và subtitle mới tại đây. Subtitle actual timing khớp audio dub; original timing giữ timing phụ đề gốc.</p>
+          <div id="downloads" class="downloads"></div>
+        </section>
+
+        <section class="card timeline-card">
+          <div class="monitor-head">
+            <div>
+              <h2>Visual timeline</h2>
+              <p>Original end, available end và actual audio end được vẽ riêng để phát hiện câu bị dãn hoặc chạm câu sau.</p>
+            </div>
+            <div class="button-row small">
+              <button type="button" id="refreshSegmentsBtn">Load timeline</button>
+              <button type="button" id="clearLogBtn" class="secondary">Clear log</button>
+            </div>
+          </div>
+
+          <div class="legend">
+            <span><i class="dot original"></i> subtitle gốc</span>
+            <span><i class="dot available"></i> available window</span>
+            <span><i class="dot actual"></i> audio thực tế</span>
+            <span><i class="dot danger-dot"></i> cần review</span>
+          </div>
+
+          <div id="timelineSummary" class="summary-grid"></div>
+          <div class="timeline-wrap"><div id="timeline" class="timeline"></div></div>
+
+          <div class="table-wrap">
+            <table id="segmentsTable">
+              <thead>
+                <tr>
+                  <th>ID</th><th>Start</th><th>Original end</th><th>Available end</th><th>Actual end</th><th>Over</th><th>Source</th><th>Dub text</th><th>Raw/Trim</th><th>Fit</th><th>Status</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+    </section>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="/static/app.js?v=5.3.0"></script>
+</body>
+</html>

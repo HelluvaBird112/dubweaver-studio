@@ -1,0 +1,34 @@
+# Safe starter config based on CLIProxyAPI's official config.example.yaml.
+# For a private deployment, copy this file to config.yaml, change the API key,
+# and set CLI_PROXY_CONFIG_PATH=./docker/cliproxy/config.yaml in .env.
+host: ""
+port: 8317
+
+tls:
+  enable: false
+  cert: ""
+  key: ""
+
+remote-management:
+  allow-remote: false
+  secret-key: ""
+  disable-control-panel: false
+
+auth-dir: "~/.cli-proxy-api"
+
+# Enter this token in the Dubbing Studio "API key / proxy token" field when
+# Provider=CLIProxyAPI. Replace it before binding CLIProxyAPI beyond localhost.
+api-keys:
+  - "change-me-before-exposing"
+
+debug: false
+logging-to-file: true
+logs-max-total-size-mb: 256
+error-logs-max-files: 10
+usage-statistics-enabled: false
+request-retry: 3
+max-retry-credentials: 0
+max-retry-interval: 30
+
+routing:
+  strategy: "round-robin"

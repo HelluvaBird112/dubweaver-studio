@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install lightweight test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install fastapi httpx python-multipart pyyaml
+
+      - name: Run Python tests
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python -m unittest discover -s tests -v
+
+      - name: Check Python and JavaScript syntax
+        run: |
+          python -m py_compile app.py dub_pipeline_web.py
+          node --check static/app.js
+
+      - name: Validate YAML
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+
+          for name in (
+              "docker-compose.yml",
+              "docker-compose.gpu.yml",
+              "docker/cliproxy/config.example.yaml",
+          ):
+              yaml.safe_load(Path(name).read_text(encoding="utf-8"))
+              print("valid:", name)
+          PY
+
+      - name: Validate Compose model
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.gpu.yml config --quiet

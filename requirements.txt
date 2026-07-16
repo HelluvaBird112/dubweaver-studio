@@ -1,0 +1,24 @@
+fastapi
+uvicorn[standard]
+python-multipart
+numpy
+soundfile
+requests
+# Local video-to-subtitle transcription. Models are downloaded on first use.
+faster-whisper>=1.1.0,<2.0.0
+# Keep compatibility with opentelemetry-proto and remove resolver attempts to
+# upgrade to protobuf 7.x through transitive dependencies.
+protobuf>=5.0,<7.0
+# Required by OpenAI and CLIProxyAPI providers. Responses API support is
+# needed by dub_pipeline_web.py. Do not install the unrelated legacy package
+# `genai==2.1.0`: it requires openai<0.28 and conflicts with this application.
+openai>=1.66.0,<3.0.0
+# Official current Gemini SDK. Import path: from google import genai.
+google-genai>=1.0.0
+# The deprecated google-generativeai SDK remains a runtime fallback in the
+# code for old environments, but is intentionally not installed by default.
+# VoxCPM2 package. If your local install differs, use TTS backend = command in the UI.
+voxcpm
+# Optional, only needed for mix mode = separate_background/no-vocals extraction:
+# demucs
+edge-tts

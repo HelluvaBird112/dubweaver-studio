@@ -1,0 +1,144 @@
+import json
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from dub_pipeline_web import (
+    Cue,
+    Segment,
+    Translator,
+    VoxCPMTTS,
+    merge_cues_to_segments,
+    parse_subtitle,
+    save_cues_srt,
+    save_dub_subtitles_srt,
+    transcribe_video_with_whisper,
+    translate_segments,
+)
+
+
+class MultiSpeakerTests(unittest.TestCase):
+    def test_llm_assigns_only_uploaded_speaker_names(self):
+        translator = Translator("openai", "test-model", "vi", batch_size=10)
+        translator._call = lambda prompt: '[{"id": 1, "speaker": "female_2"}, {"id": 2, "speaker": "male_999"}]'
+        cues = [Cue(1, 0, 1000, "Xin chào"), Cue(2, 1100, 2000, "Chào cô")]
+        assigned = translator.assign_speakers(cues, ["male_1", "female_2"])
+        self.assertEqual(assigned[1], "female_2")
+        self.assertEqual(assigned[2], "male_1")
+
+    def test_faster_whisper_transcription_writes_srt(self):
+        captured = {}
+
+        class FakeModel:
+            def __init__(self, name, **kwargs):
+                captured.update({"name": name, **kwargs})
+
+            def transcribe(self, video, **kwargs):
+                captured.update({"video": video, **kwargs})
+                segments = [
+                    types.SimpleNamespace(start=0.25, end=1.5, text=" Xin chào "),
+                    types.SimpleNamespace(start=1.7, end=2.8, text="Tạm biệt"),
+                ]
+                return iter(segments), types.SimpleNamespace(language="vi", language_probability=0.99)
+
+        fake_module = types.SimpleNamespace(WhisperModel=FakeModel)
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("sys.modules", {"faster_whisper": fake_module}):
+            output = Path(tmp) / "generated.srt"
+            cues = transcribe_video_with_whisper(
+                Path(tmp) / "video.mp4",
+                output,
+                model_name="small",
+                language="vi",
+                device="cpu",
+                compute_type="int8",
+                initial_prompt="Tên riêng",
+            )
+            self.assertEqual(len(cues), 2)
+            self.assertEqual(cues[0].start_ms, 250)
+            self.assertIn("00:00:00,250 --> 00:00:01,500", output.read_text(encoding="utf-8"))
+            self.assertEqual(captured["compute_type"], "int8")
+            self.assertEqual(captured["initial_prompt"], "Tên riêng")
+
+    def test_save_cues_srt_keeps_speaker_tag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "tagged.srt"
+            save_cues_srt([Cue(1, 0, 1000, "Xin chào", "male_1")], output)
+            self.assertIn("[male_1] Xin chào", output.read_text(encoding="utf-8"))
+
+    def test_tagged_srt_sets_speaker_and_prevents_cross_speaker_merge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "tagged.srt"
+            path.write_text(
+                "1\n00:00:00,000 --> 00:00:01,000\n[male_1] Xin chào\n\n"
+                "2\n00:00:01,050 --> 00:00:02,000\n[female_2] Chào anh\n",
+                encoding="utf-8",
+            )
+            cues = parse_subtitle(path)
+            self.assertEqual([(c.speaker, c.text) for c in cues], [("male_1", "Xin chào"), ("female_2", "Chào anh")])
+            segments = merge_cues_to_segments(
+                cues,
+                merge_gap_ms=220,
+                guard_ms=120,
+                max_extend_ms=450,
+                speech_rate_words_per_sec=4.5,
+                max_segment_ms=4200,
+                max_segment_cues=3,
+                max_source_chars=42,
+            )
+            self.assertEqual([s.speaker for s in segments], ["male_1", "female_2"])
+
+    def test_translation_json_tag_is_metadata_not_tts_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            translation = root / "translation.json"
+            translation.write_text(json.dumps([{"id": 1, "text": "[male_1000] Tôi có 2 vé"}]), encoding="utf-8")
+            segment = Segment(1, [1], 0, 1000, "source", original_end_ms=1000, available_end_ms=1000, available_duration_ms=1000)
+            translator = Translator("none", "", "vi")
+            translate_segments([segment], translator, translation, root)
+            self.assertEqual(segment.speaker, "male_1000")
+            self.assertNotIn("[male_1000]", segment.adapted_text)
+            self.assertIn("hai", segment.adapted_text)
+
+    def test_pretranslated_srt_maps_tags_through_original_cue_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            translation = root / "translation.srt"
+            translation.write_text(
+                "1\n00:00:00,000 --> 00:00:00,500\n[female_1] Xin\n\n"
+                "2\n00:00:00,550 --> 00:00:01,000\n[female_1] chào bạn\n",
+                encoding="utf-8",
+            )
+            segment = Segment(1, [1, 2], 0, 1000, "source", original_end_ms=1000, available_end_ms=1000, available_duration_ms=1000)
+            translate_segments([segment], Translator("none", "", "vi"), translation, root)
+            self.assertEqual(segment.speaker, "female_1")
+            self.assertEqual(segment.adapted_text, "Xin chào bạn")
+
+    def test_missing_numbered_voice_falls_back_to_gender_one(self):
+        tts = VoxCPMTTS(
+            "unused",
+            cfg_value=2.0,
+            inference_timesteps=10,
+            reference_audio="default.wav",
+            voice_references={
+                "male_1": {"audio": "male-one.wav", "text": ""},
+                "female_1": {"audio": "female-one.wav", "text": ""},
+                "male_2": {"audio": "male-two.wav", "text": ""},
+            },
+        )
+        self.assertEqual(tts._resolve_reference("male_2")[:2], ("male_2", "male-two.wav"))
+        self.assertEqual(tts._resolve_reference("male_1000")[:2], ("male_1", "male-one.wav"))
+        self.assertEqual(tts._resolve_reference("female_99")[:2], ("female_1", "female-one.wav"))
+
+    def test_exported_srt_keeps_speaker_tag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            segment = Segment(1, [1], 0, 1000, "source", speaker="female_1", adapted_text="Xin chào", original_end_ms=1000)
+            actual = Path(tmp) / "actual.srt"
+            original = Path(tmp) / "original.srt"
+            save_dub_subtitles_srt([segment], actual, original)
+            self.assertIn("[female_1] Xin chào", actual.read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()
