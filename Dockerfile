@@ -7,7 +7,7 @@ ARG APP_UID=1000
 ARG APP_GID=1000
 ARG INSTALL_DEMUCS=false
 
-LABEL org.opencontainers.image.title="VoxCPM2 Dubbing Studio" \
+LABEL org.opencontainers.image.title="DubWeaver Studio" \
       org.opencontainers.image.description="FastAPI UI for subtitle translation, multi-speaker VoxCPM2 TTS, timeline fitting and video muxing"
 
 ENV DEBIAN_FRONTEND=noninteractive \

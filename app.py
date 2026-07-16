@@ -132,7 +132,7 @@ jobs_lock = threading.Lock()
 edge_voices_cache: dict[str, Any] = {"ts": 0.0, "voices": []}
 edge_voices_lock = threading.Lock()
 
-app = FastAPI(title="VoxCPM2 Dubbing UI", version=APP_VERSION)
+app = FastAPI(title="DubWeaver Studio", version=APP_VERSION)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 

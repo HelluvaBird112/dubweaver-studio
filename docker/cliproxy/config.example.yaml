@@ -16,7 +16,7 @@ remote-management:
 
 auth-dir: "~/.cli-proxy-api"
 
-# Enter this token in the Dubbing Studio "API key / proxy token" field when
+# Enter this token in the DubWeaver Studio "API key / proxy token" field when
 # Provider=CLIProxyAPI. Replace it before binding CLIProxyAPI beyond localhost.
 api-keys:
   - "change-me-before-exposing"

@@ -1,6 +1,6 @@
-# VoxCPM2 Dubbing Studio
+# DubWeaver Studio
 
-Web UI for translating subtitles, generating single- or multi-speaker speech, fitting audio to the subtitle timeline, mixing background audio, and muxing the final video.
+Local-first web studio for translating subtitles, generating single- or multi-speaker speech, fitting audio to the subtitle timeline, mixing background audio, and muxing the final video.
 
 The application uses FastAPI for job management, VoxCPM2/Edge TTS/custom commands for speech generation, optional OpenAI/Gemini/CLIProxyAPI for translation and rewriting, and FFmpeg for audio/video processing.
 
@@ -84,7 +84,7 @@ Copy-Item .env.example .env
 
 The included defaults bind:
 
-- Dubbing Studio: `127.0.0.1:8000`
+- DubWeaver Studio: `127.0.0.1:8000`
 - CLIProxyAPI: `127.0.0.1:8317`
 
 ### 2. Start without GPU reservation
@@ -174,7 +174,7 @@ docker compose up -d --force-recreate cli-proxy-api
 
 OAuth/auth files are persisted under `docker/cliproxy/auths/` and excluded from Git. Follow the upstream [CLIProxyAPI documentation](https://github.com/router-for-me/CLIProxyAPI) for provider-specific login/API-key setup.
 
-In the Dubbing Studio UI:
+In the DubWeaver Studio UI:
 
 1. Select `Provider = CLIProxyAPI`.
 2. Docker automatically supplies `http://cli-proxy-api:8317/v1` as the internal Base URL.
@@ -471,6 +471,7 @@ Intermediate files remain under `jobs/`. Start the new container, open **Job his
 ├── .github/workflows/ci.yml
 ├── CONTRIBUTING.md
 ├── SECURITY.md
+├── LICENSE
 ├── requirements.txt
 ├── .env.example
 ├── .dockerignore
@@ -479,7 +480,6 @@ Intermediate files remain under `jobs/`. Start the new container, open **Job his
 
 ## Before publishing as open source
 
-- Choose and add a project `LICENSE`; do not assume dependency/model licenses automatically apply to this repository.
 - Replace any placeholder repository/image metadata with the final project URL.
 - Confirm that no job data, API keys, OAuth files, reference voices or model weights are tracked by Git.
 - Enable GitHub private vulnerability reporting and replace the placeholder owner contact method in `SECURITY.md` if needed.
@@ -493,3 +493,9 @@ Intermediate files remain under `jobs/`. Start the new container, open **Job his
 - [FastAPI](https://fastapi.tiangolo.com/)
 
 This project is not affiliated with those upstream projects. Their software, models and services retain their respective licenses and terms.
+
+## License
+
+DubWeaver Studio's original source code is released under the permissive [Zero-Clause BSD license](LICENSE). It allows use, copying, modification and distribution for any purpose without requiring attribution.
+
+Third-party libraries, models and services, including VoxCPM2 and CLIProxyAPI, retain their own licenses and terms. The project license does not grant rights to reference voices, uploaded media, model weights or generated content.
