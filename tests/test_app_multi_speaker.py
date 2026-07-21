@@ -21,6 +21,7 @@ class MultiSpeakerUploadTests(unittest.TestCase):
         self.assertIn('id="batchUseSubtitleDirect"', index.text)
         self.assertIn('id="videoFile"', index.text)
         self.assertIn('id="referenceAudio"', index.text)
+        self.assertIn('name="source_lang"', index.text)
         self.assertIn('id="languageSelect"', index.text)
         self.assertIn('/static/i18n.js', index.text)
         translations = client.get("/static/i18n.js")
@@ -57,6 +58,9 @@ class MultiSpeakerUploadTests(unittest.TestCase):
                     "voice_ref_texts": ["xin chào", "chào anh"],
                     "tts_backend": "voxcpm",
                     "skip_translation": "true",
+                    "source_lang": "English (en)",
+                    "batch_output_group": "batch_test_001",
+                    "batch_output_name": "input.mp4",
                 },
                 files=[
                     ("video", ("input.mp4", b"video", "video/mp4")),
@@ -72,7 +76,15 @@ class MultiSpeakerUploadTests(unittest.TestCase):
             self.assertEqual([row["speaker"] for row in manifest["voices"]], ["male_1", "female_2"])
             self.assertEqual(Path(manifest["voices"][0]["audio"]).name, "male_1.wav")
             self.assertTrue(captured["skip_translation"])
+            self.assertEqual(Path(captured["out"]).name, "input.mp4")
+            self.assertEqual(Path(captured["out"]).parent.name, "batch_test_001")
+            self.assertEqual(Path(captured["out"]).parent.parent.name, "batch_outputs")
+            self.assertEqual(captured["batch_output_group"], "batch_test_001")
+            self.assertEqual(captured["batch_output_name"], "input.mp4")
             self.assertIn("--skip-translation", web_app.build_pipeline_cmd(captured))
+            cmd = web_app.build_pipeline_cmd(captured)
+            self.assertIn("--source-lang", cmd)
+            self.assertIn("English (en)", cmd)
 
     def test_whisper_job_does_not_require_subtitle_upload(self):
         captured = {}
@@ -102,6 +114,17 @@ class MultiSpeakerUploadTests(unittest.TestCase):
             cmd = web_app.build_pipeline_cmd(captured)
             self.assertIn("--whisper", cmd)
             self.assertNotIn("--subs", cmd)
+
+    def test_batch_outputs_directory_is_not_listed_as_job(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(web_app, "JOBS_DIR", Path(tmp)):
+            (Path(tmp) / "batch_outputs").mkdir()
+            (Path(tmp) / "abc123").mkdir()
+            client = TestClient(web_app.app)
+            response = client.get("/api/jobs")
+            self.assertEqual(response.status_code, 200)
+            ids = [row["id"] for row in response.json()]
+            self.assertIn("abc123", ids)
+            self.assertNotIn("batch_outputs", ids)
 
     def test_auto_speaker_tags_requires_llm(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(web_app, "JOBS_DIR", Path(tmp)):

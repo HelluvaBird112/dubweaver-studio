@@ -275,6 +275,8 @@ Enable **Batch multiple videos/subtitles**, select multiple videos and translate
 
 For Khmer use `Khmer (km)` and for Myanmar/Burmese use `Myanmar/Burmese (my)` as the target language. These targets use script-aware speech-unit estimates instead of whitespace word counts. A `speech rate` of about `3.6–4.0` is a conservative starting point for triggering pre-rewrite; tune it against the selected voice and generated timing.
 
+Set **Translation source language** to `English (en)` for English subtitles, `Chinese (zh)` for Chinese subtitles, or `auto` to let the LLM infer it from each `source_text`. This setting is separate from Whisper's source-language setting: Whisper controls transcription, while translation source language controls the LLM translation and rewrite prompts.
+
 ### Interface language
 
 Use the language selector in the top-right corner to switch between **Tiếng Việt** and **English**. The choice is stored only in browser `localStorage`; it does not change subtitle source language, translation target language, prompts, or job output.

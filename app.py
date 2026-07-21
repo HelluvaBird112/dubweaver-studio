@@ -142,6 +142,25 @@ def safe_name(name: str, fallback: str) -> str:
     return name or fallback
 
 
+def output_name_from_upload(name: str, fallback: str = "output.mp4") -> str:
+    safe = safe_name(name, fallback)
+    if not Path(safe).suffix:
+        safe = f"{safe}.mp4"
+    return safe
+
+
+def configured_output_video(root: Path) -> Path:
+    cfg_path = root / "run_config.safe.json"
+    if cfg_path.exists():
+        try:
+            out = json.loads(cfg_path.read_text(encoding="utf-8")).get("out", "")
+            if out:
+                return Path(out)
+        except Exception:
+            pass
+    return root / "output_dub.mp4"
+
+
 def parse_bool(v: str | bool | None) -> bool:
     if isinstance(v, bool):
         return v
@@ -174,7 +193,7 @@ async def save_upload(upload: Optional[UploadFile], dst_dir: Path, fallback_name
 
 def get_job_files(root: Path) -> dict[str, str]:
     candidates = {
-        "output_video": root / "output_dub.mp4",
+        "output_video": configured_output_video(root),
         "whisper_subtitle_srt": root / "work" / "00_whisper.srt",
         "speaker_tagged_subtitle_srt": root / "work" / "00_whisper_tagged.srt",
         "dub_track_wav": root / "work" / "07_dub_track.wav",
@@ -197,7 +216,7 @@ def get_job_files(root: Path) -> dict[str, str]:
 
 def file_key_to_path(job: Job, key: str) -> Path:
     mapping = {
-        "output_video": job.root / "output_dub.mp4",
+        "output_video": configured_output_video(job.root),
         "whisper_subtitle_srt": job.root / "work" / "00_whisper.srt",
         "speaker_tagged_subtitle_srt": job.root / "work" / "00_whisper_tagged.srt",
         "dub_track_wav": job.root / "work" / "07_dub_track.wav",
@@ -242,6 +261,7 @@ def build_pipeline_cmd(config: dict[str, Any]) -> list[str]:
     if config.get("auto_speaker_tags"):
         cmd.append("--auto-speaker-tags")
     add_arg(cmd, "--speaker-prompt", config.get("speaker_prompt"))
+    add_arg(cmd, "--source-lang", config.get("source_lang"))
     add_arg(cmd, "--target-lang", config["target_lang"])
     add_arg(cmd, "--llm-provider", config["llm_provider"])
     add_arg(cmd, "--llm-model", config["llm_model"])
@@ -337,7 +357,7 @@ def update_from_line(job: Job, line: str) -> None:
 
 
 def infer_disk_status(root: Path) -> str:
-    if (root / "output_dub.mp4").exists():
+    if configured_output_video(root).exists():
         return "done"
     log_path = root / "pipeline.log"
     if log_path.exists():
@@ -490,6 +510,8 @@ async def create_job(
     glossary_file: Optional[UploadFile] = File(None),
     character_map_file: Optional[UploadFile] = File(None),
     translation_context_file: Optional[UploadFile] = File(None),
+    batch_output_group: str = Form(""),
+    batch_output_name: str = Form(""),
     subtitle_source: str = Form("upload"),
     whisper_model: str = Form("small"),
     whisper_language: str = Form(""),
@@ -504,6 +526,7 @@ async def create_job(
     llm_model: str = Form("gpt-5-mini"),
     cliproxy_base_url: str = Form(DEFAULT_CLIPROXY_BASE_URL),
     api_key: str = Form(""),
+    source_lang: str = Form("auto"),
     target_lang: str = Form("vi"),
     skip_translation: str = Form("false"),
     llm_batch_size: int = Form(12),
@@ -625,6 +648,13 @@ async def create_job(
     if mix_mode == "background_file" and not background_audio_path:
         raise HTTPException(400, "mix_mode=background_file requires background_audio upload")
 
+    output_path = root / "output_dub.mp4"
+    batch_group = safe_name(batch_output_group, "")
+    if batch_group:
+        output_dir = JOBS_DIR / "batch_outputs" / batch_group
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_path = output_dir / output_name_from_upload(batch_output_name or video.filename or "output.mp4")
+
     final_glossary_path: Optional[Path] = None
     if glossary_text.strip():
         final_glossary_path = uploads / "glossary_from_ui.txt"
@@ -649,7 +679,9 @@ async def create_job(
     config = {
         "video": str(video_path),
         "subs": str(subs_path) if subs_path else "",
-        "out": str(root / "output_dub.mp4"),
+        "out": str(output_path),
+        "batch_output_group": batch_group,
+        "batch_output_name": output_path.name if batch_group else "",
         "workdir": str(workdir),
         "subtitle_source": subtitle_source,
         "whisper_model": whisper_model.strip() or "small",
@@ -665,6 +697,7 @@ async def create_job(
         "llm_model": llm_model.strip() or "gpt-5-mini",
         "cliproxy_base_url": normalized_cliproxy_url or DEFAULT_CLIPROXY_BASE_URL,
         "api_key": api_key.strip(),
+        "source_lang": source_lang.strip() or "auto",
         "target_lang": target_lang.strip() or "vi",
         "skip_translation": parse_bool(skip_translation),
         "llm_batch_size": llm_batch_size,
@@ -726,6 +759,8 @@ def list_jobs() -> JSONResponse:
     # Include in-memory jobs and jobs found on disk after server restart.
     with jobs_lock:
         for root in JOBS_DIR.iterdir() if JOBS_DIR.exists() else []:
+            if root.name == "batch_outputs":
+                continue
             if root.is_dir() and root.name not in jobs:
                 jobs[root.name] = hydrate_job_from_disk(root)
         data = [j.snapshot() for j in sorted(jobs.values(), key=lambda x: x.created_at, reverse=True)]

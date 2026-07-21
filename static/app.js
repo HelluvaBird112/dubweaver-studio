@@ -551,6 +551,12 @@ function baseName(fileName) {
   return String(fileName || '').replace(/\.[^.]+$/, '').trim().toLowerCase();
 }
 
+function createBatchOutputGroup() {
+  const stamp = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14);
+  const suffix = Math.random().toString(36).slice(2, 8);
+  return `batch_${stamp}_${suffix}`;
+}
+
 function buildBatchItems() {
   const videos = [...(videoFile?.files || [])];
   const subtitles = [...(subtitleFile?.files || [])];
@@ -592,8 +598,14 @@ function buildJobFormData(item) {
   fd.delete('voice_ref_names');
   fd.delete('voice_ref_texts');
   fd.delete('voice_ref_audios');
+  fd.delete('batch_output_group');
+  fd.delete('batch_output_name');
   fd.append('video', item.video, item.video.name);
   if (item.subtitle) fd.append('subs', item.subtitle, item.subtitle.name);
+  if (item.batchOutputGroup) {
+    fd.set('batch_output_group', item.batchOutputGroup);
+    fd.set('batch_output_name', item.video.name);
+  }
   const defaultFile = defaultReferenceFile || referenceAudioInput?.files?.[0] || null;
   if (defaultFile) fd.append('reference_audio', defaultFile, defaultFile.name);
   if (!form.load_denoiser.checked) fd.set('load_denoiser', 'false');
@@ -636,13 +648,14 @@ function showBatchProgress(current, total, name, status = '') {
 async function runBatch(items) {
   activeBatch = true;
   batchCancelled = false;
+  const batchOutputGroup = createBatchOutputGroup();
   startBtn.disabled = true;
   stopBtn.disabled = true;
   const results = [];
   try {
     for (let index = 0; index < items.length; index++) {
       if (batchCancelled) break;
-      const item = items[index];
+      const item = { ...items[index], batchOutputGroup };
       showBatchProgress(index + 1, items.length, item.video.name, tr('uploading'));
       autoLoadedFinal = false;
       const snap = await postJob(item);

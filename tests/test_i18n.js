@@ -41,5 +41,6 @@ assert.equal(
   english.lookup('Dùng trực tiếp subtitle đã dịch/mark; vẫn cho phép LLM rewrite câu quá dài'),
   'Use translated/tagged subtitles directly while still allowing the LLM to rewrite overlong lines',
 );
+assert.equal(vietnamese.lookup('Translation source language'), 'Ngôn ngữ nguồn để dịch');
 
 console.log('i18n runtime OK');

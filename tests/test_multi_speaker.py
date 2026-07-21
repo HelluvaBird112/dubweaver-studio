@@ -54,6 +54,21 @@ class MultiSpeakerTests(unittest.TestCase):
         self.assertIn("max_speech_units_hint", captured["prompt"])
         self.assertIn("chữ Khmer", captured["prompt"])
 
+    def test_english_source_is_explicit_in_translation_prompt(self):
+        translator = Translator("openai", "test-model", "km", source_lang="English (en)")
+        captured = {}
+        def capture_prompt(prompt):
+            captured["prompt"] = prompt
+            return '[{"id": 1, "text": "ខ្លី"}]'
+        translator._call = capture_prompt
+        segment = Segment(1, [1], 0, 1000, "I will be back.")
+        segment.available_duration_ms = 1000
+        segment.max_words_hint = 4
+        translator.translate_batch([segment])
+        self.assertIn("English (ISO 639-1: en)", captured["prompt"])
+        self.assertIn('"source_text": "I will be back."', captured["prompt"])
+        self.assertNotIn("thoại tiếng Trung", captured["prompt"])
+
     def test_llm_assigns_only_uploaded_speaker_names(self):
         translator = Translator("openai", "test-model", "vi", batch_size=10)
         translator._call = lambda prompt: '[{"id": 1, "speaker": "female_2"}, {"id": 2, "speaker": "male_999"}]'

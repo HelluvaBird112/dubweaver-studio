@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Dubbing pipeline for: video + Chinese subtitle -> translated/adapted TTS dub -> final video.
+Dubbing pipeline for: video + source subtitle -> translated/adapted TTS dub -> final video.
 
 Core passes:
 1) Parse subtitle (.srt/.vtt/.ass basic)
@@ -666,6 +666,20 @@ def target_language_rules(target_lang: str) -> str:
 """.strip()
     return ""
 
+
+def source_language_profile(source_lang: str) -> tuple[str, str, str]:
+    raw = (source_lang or "").strip()
+    normalized = raw.casefold().replace("_", "-")
+    if normalized in {"", "auto", "detect", "automatic"}:
+        return "auto", "auto-detected source language", "Detect the source language from source_text; never assume it is Chinese."
+    if normalized in {"en", "eng", "english"} or normalized.startswith("en-") or "english" in normalized:
+        return "en", "English (ISO 639-1: en)", "Preserve explicit English pronouns, gender, names, tone, idioms, and relationship cues."
+    if normalized in {"zh", "zho", "chi", "chinese", "mandarin"} or normalized.startswith("zh-") or "chinese" in normalized:
+        return "zh", "Chinese (中文, ISO 639-1: zh)", "Chinese 他/她 may be ambiguous in speech/OCR; use the character map or a name/title instead of guessing gender."
+    if normalized in {"vi", "vie", "vietnamese"} or normalized.startswith("vi-"):
+        return "vi", "Vietnamese (Tiếng Việt, ISO 639-1: vi)", "Preserve Vietnamese forms of address, pronouns, relationship hierarchy, and conversational tone."
+    return normalized or "unknown", raw or "auto-detected source language", "Preserve names, explicit pronouns, gender, relationships, tone, and meaning from source_text."
+
 def extract_json_array(text: str) -> list[dict[str, Any]]:
     text = text.strip()
     text = re.sub(r"^```(?:json)?", "", text, flags=re.I).strip()
@@ -695,12 +709,15 @@ class Translator:
         extra_prompt: str = "",
         rewrite_prompt: str = "",
         cliproxy_base_url: str = "http://127.0.0.1:8317/v1",
+        source_lang: str = "auto",
     ):
         self.provider = provider
         self.model = model
         self.target_lang = target_lang
         self.target_code, self.target_label, self.budget_unit_label = target_language_profile(target_lang)
         self.target_specific_rules = target_language_rules(target_lang)
+        self.source_lang = source_lang
+        self.source_code, self.source_label, self.source_specific_rule = source_language_profile(source_lang)
         self.glossary = glossary.strip()
         self.character_map = character_map.strip()
         self.translation_context = translation_context.strip()
@@ -869,7 +886,7 @@ Input subtitles:
                 "max_words_hint": s.max_words_hint,
                 "max_speech_units_hint": s.max_words_hint,
                 "speaker": s.speaker,
-                "zh": s.source_text,
+                "source_text": s.source_text,
             })
         glossary_part = f"\nGlossary/xưng hô/thuật ngữ bắt buộc nếu có:\n{self.glossary}\n" if self.glossary else ""
         character_part = f"\nCharacter map / gender lock / quan hệ nhân vật BẮT BUỘC:\n{self.character_map}\n" if self.character_map else ""
@@ -878,13 +895,14 @@ Input subtitles:
         prompt = f"""
 Bạn là biên tập viên lồng tiếng chuyên nghiệp cho video short tốc độ nhanh.
 
-Nhiệm vụ: dịch/adapt thoại tiếng Trung sang {self.target_label} để TTS đọc vừa timeline.
+Nhiệm vụ: dịch/adapt thoại từ {self.source_label} sang {self.target_label} để TTS đọc vừa timeline.
 
 Luật bắt buộc:
 - Đây là lời thoại để LỒNG TIẾNG, không phải phụ đề đọc bằng mắt.
 - Không dịch word-by-word; ưu tiên câu ngắn, nói tự nhiên, có nhịp.
 - Giữ nghĩa lõi, cảm xúc, tên riêng, quan hệ xưng hô, giới tính nhân vật và punchline.
-- CỰC KỲ QUAN TRỌNG: Không tự đoán giới tính từ 他/她/nó nếu thiếu ngữ cảnh. Tiếng Trung thường mơ hồ hoặc OCR có thể sai 他/她.
+- CỰC KỲ QUAN TRỌNG: Không tự đoán giới tính nếu source_text hoặc OCR thiếu ngữ cảnh.
+- Quy tắc nguồn: {self.source_specific_rule}
 - Nếu đã có Character map/gender lock: phải tuân thủ tuyệt đối. Nhân vật male không được dịch thành "cô ấy/chị ấy/bà ấy"; nhân vật female không được dịch thành "anh ấy/ông ấy".
 - Nếu không chắc đại từ đang chỉ ai: ưu tiên dùng tên riêng/chức danh/quan hệ như "người đó", "đứa trẻ", "họ", "người nhà", thay vì đoán "anh ấy/cô ấy".
 - Xưng hô phải nhất quán theo quan hệ và bối cảnh: bố/con, chị/em, cô/cháu, anh/em, ta/ngươi... Không tự đổi vai vế giữa các segment liền nhau.
@@ -923,6 +941,7 @@ Input JSON:
 Bạn là biên tập viên lồng tiếng video short. Câu hiện tại đã TTS thử và QUÁ DÀI.
 
 Nhiệm vụ: rewrite ngắn hơn bằng {self.target_label}, đủ tự nhiên để đọc thành tiếng.
+Ngôn ngữ nguồn: {self.source_label}. {self.source_specific_rule}
 
 Thông số timing:
 - Available duration: {seg.available_duration_ms} ms
@@ -944,7 +963,7 @@ Luật rewrite:
 - Quy tắc riêng cho ngôn ngữ đích:
 {self.target_specific_rules or '- Dùng đúng ngôn ngữ đích đã yêu cầu và văn phong thoại tự nhiên.'}
 {character_part}{context_part}{extra_part}
-Original Chinese:
+Original source ({self.source_label}):
 {seg.source_text}
 
 Current {self.target_label}:
@@ -988,7 +1007,7 @@ Current {self.target_label}:
                 "max_speech_units_hint": max(1, seg.max_words_hint - 1),
                 "current_tts_duration_ms": tts_duration_ms,
                 "too_long_ratio": ratio,
-                "source_zh": seg.source_text,
+                "source_text": seg.source_text,
                 "current_text": current_text,
             })
 
@@ -996,6 +1015,7 @@ Current {self.target_label}:
 Bạn là biên tập viên lồng tiếng video short. Các câu sau đã TTS thử hoặc bị ước lượng là QUÁ DÀI so với timeline.
 
 Nhiệm vụ: rewrite hàng loạt sang {self.target_label} để ngắn hơn, vẫn tự nhiên khi đọc thành tiếng.
+Ngôn ngữ nguồn: {self.source_label}. {self.source_specific_rule}
 
 Yêu cầu bắt buộc:
 - Output JSON array thuần, mỗi phần tử đúng schema: {{"id": number, "text": string}}.
@@ -1121,6 +1141,7 @@ def export_translation_template(segments: list[Segment], path: Path) -> None:
             "available_duration_ms": s.available_duration_ms,
             "max_words_hint": s.max_words_hint,
             "speaker": normalize_speaker_name(s.speaker) or "default",
+            "source_text": s.source_text,
             "zh": s.source_text,
             "text": f"[{normalize_speaker_name(s.speaker)}] " if normalize_speaker_name(s.speaker) else "",
         })
@@ -2085,7 +2106,7 @@ def synthesize_and_fit(
 ) -> None:
     if translator.enabled() and max_rewrite_rounds > 0:
         log(
-            f"[LLM] Rewrite enabled: provider={translator.provider}; target={translator.target_label}; "
+            f"[LLM] Rewrite enabled: provider={translator.provider}; source={translator.source_label}; target={translator.target_label}; "
             f"rounds={max_rewrite_rounds}; budget_unit={translator.budget_unit_label}"
         )
     else:
@@ -2559,7 +2580,7 @@ def save_manual_review_srt(segments: list[Segment], path: Path) -> None:
             f"over_available={s.over_available_end_ms}ms; "
             f"over_next_start={s.over_next_start}"
         )
-        lines.append(f"ZH: {s.source_text}")
+        lines.append(f"SOURCE: {s.source_text}")
         lines.append(f"DUB: {add_speaker_tag(s.adapted_text, s.speaker)}")
         if s.notes:
             lines.append("NOTES: " + "; ".join(s.notes))
@@ -2657,7 +2678,7 @@ Workdir structure:
 def parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-        description="Dub a video from Chinese subtitle using LLM adaptation + VoxCPM2 TTS + ffmpeg.",
+        description="Dub a video from source subtitles using LLM adaptation + VoxCPM2 TTS + ffmpeg.",
     )
     ap.add_argument("--video", required=True, type=Path, help="Input video file")
     ap.add_argument("--subs", type=Path, default=None, help="Input subtitle file: .srt/.vtt/.ass basic; optional with --whisper")
@@ -2675,6 +2696,7 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--auto-speaker-tags", action="store_true", help="Use the configured LLM to assign uploaded male_N/female_N reference tags to source cues")
     ap.add_argument("--speaker-prompt", default="", help="Extra rules appended to the built-in automatic speaker-tag prompt")
 
+    ap.add_argument("--source-lang", default="auto", help="Source subtitle language, for example auto, en, zh, or vi")
     ap.add_argument("--target-lang", default="vi", help="Target language for dubbing")
     ap.add_argument("--glossary", type=Path, default=None, help="Optional glossary text file")
     ap.add_argument("--character-map", type=Path, default=None, help="Optional character/gender/xưng hô map text file")
@@ -2814,6 +2836,7 @@ def main() -> None:
                 provider=args.llm_provider,
                 model=args.llm_model,
                 target_lang=args.target_lang,
+                source_lang=args.source_lang,
                 character_map=(args.character_map.read_text(encoding="utf-8", errors="replace") if args.character_map else ""),
                 translation_context=(args.translation_context.read_text(encoding="utf-8", errors="replace") if args.translation_context else ""),
                 batch_size=args.llm_batch_size,
@@ -2859,6 +2882,7 @@ def main() -> None:
         provider=args.llm_provider,
         model=args.llm_model,
         target_lang=args.target_lang,
+        source_lang=args.source_lang,
         glossary=glossary,
         character_map=character_map,
         translation_context=translation_context,
