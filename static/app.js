@@ -27,11 +27,23 @@ const edgeVoicesStatus = document.getElementById('edgeVoicesStatus');
 const edgeVoicesBody = document.querySelector('#edgeVoicesTable tbody');
 const voiceRefsInput = document.getElementById('voiceRefsInput');
 const voiceRefsList = document.getElementById('voiceRefsList');
+const referenceAudioInput = document.getElementById('referenceAudio');
+const referenceTextInput = form.elements.namedItem('reference_text');
+const defaultVoiceStatus = document.getElementById('defaultVoiceStatus');
+const clearDefaultVoiceBtn = document.getElementById('clearDefaultVoiceBtn');
+const videoFile = document.getElementById('videoFile');
+const batchMode = document.getElementById('batchMode');
+const batchUseSubtitleDirect = document.getElementById('batchUseSubtitleDirect');
+const batchStatus = document.getElementById('batchStatus');
 const subtitleSource = document.getElementById('subtitleSource');
 const subtitleFile = document.getElementById('subtitleFile');
 const subtitleUploadField = document.getElementById('subtitleUploadField');
 const whisperOptions = document.getElementById('whisperOptions');
 const SETTINGS_KEY = 'dub_ui_voxcpm2_settings_v4_3';
+const VOICE_DB_NAME = 'dub_ui_voxcpm2_voice_library';
+const VOICE_DB_VERSION = 1;
+const VOICE_STORE = 'libraries';
+const ACTIVE_VOICE_LIBRARY = 'active';
 document.documentElement.classList.add('js-enabled');
 
 let currentJobId = null;
@@ -39,12 +51,23 @@ let eventSource = null;
 let pollTimer = null;
 let autoLoadedFinal = false;
 let voiceReferences = [];
+let defaultReferenceFile = null;
+let activeBatch = false;
+let batchCancelled = false;
 
 function updateSubtitleSourceUI() {
   const useWhisper = subtitleSource?.value === 'whisper';
   whisperOptions?.classList.toggle('is-hidden', !useWhisper);
   subtitleUploadField?.classList.toggle('is-hidden', useWhisper);
   if (subtitleFile) subtitleFile.required = !useWhisper;
+}
+
+function updateBatchUI() {
+  const enabled = !!batchMode?.checked;
+  if (videoFile) videoFile.multiple = enabled;
+  if (subtitleFile) subtitleFile.multiple = enabled;
+  if (batchUseSubtitleDirect) batchUseSubtitleDirect.disabled = !enabled;
+  if (!enabled && batchStatus) batchStatus.classList.add('is-hidden');
 }
 
 function openModal(layer, trigger) {
@@ -201,6 +224,111 @@ function appendVoiceReferences(fd) {
   }
 }
 
+function updateDefaultVoiceStatus() {
+  if (defaultVoiceStatus) {
+    defaultVoiceStatus.textContent = defaultReferenceFile
+      ? tr('default_voice_selected', { name: defaultReferenceFile.name })
+      : tr('no_default_voice');
+  }
+  clearDefaultVoiceBtn?.classList.toggle('is-hidden', !defaultReferenceFile);
+}
+
+function openVoiceDatabase() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) {
+      reject(new Error(tr('indexeddb_unavailable')));
+      return;
+    }
+    const request = indexedDB.open(VOICE_DB_NAME, VOICE_DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(VOICE_STORE)) db.createObjectStore(VOICE_STORE, { keyPath: 'id' });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('IndexedDB open failed'));
+  });
+}
+
+async function withVoiceStore(mode, operation) {
+  const db = await openVoiceDatabase();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(VOICE_STORE, mode);
+      const store = tx.objectStore(VOICE_STORE);
+      let result;
+      try { result = operation(store); } catch (err) { reject(err); return; }
+      tx.oncomplete = () => resolve(result?.result);
+      tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction failed'));
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+function serializeVoiceFile(file) {
+  if (!file) return null;
+  return {
+    blob: file.slice(0, file.size, file.type || 'audio/wav'),
+    fileName: file.name,
+    type: file.type || 'audio/wav',
+    lastModified: file.lastModified || Date.now(),
+  };
+}
+
+function restoreVoiceFile(saved) {
+  if (!saved?.blob) return null;
+  return new File([saved.blob], saved.fileName || 'reference.wav', {
+    type: saved.type || saved.blob.type || 'audio/wav',
+    lastModified: saved.lastModified || Date.now(),
+  });
+}
+
+async function saveVoiceLibrary() {
+  syncVoiceReferenceFields();
+  const defaultFile = defaultReferenceFile || referenceAudioInput?.files?.[0] || null;
+  const record = {
+    id: ACTIVE_VOICE_LIBRARY,
+    savedAt: new Date().toISOString(),
+    defaultVoice: serializeVoiceFile(defaultFile),
+    defaultText: referenceTextInput?.value?.trim() || '',
+    voices: voiceReferences.map(ref => ({
+      ...serializeVoiceFile(ref.file),
+      name: ref.name,
+      text: ref.text || '',
+    })),
+  };
+  await withVoiceStore('readwrite', store => store.put(record));
+}
+
+async function loadVoiceLibrary() {
+  const record = await withVoiceStore('readonly', store => store.get(ACTIVE_VOICE_LIBRARY));
+  if (!record) {
+    updateDefaultVoiceStatus();
+    return 0;
+  }
+  defaultReferenceFile = restoreVoiceFile(record.defaultVoice);
+  if (referenceTextInput && typeof record.defaultText === 'string') referenceTextInput.value = record.defaultText;
+  if (referenceAudioInput) referenceAudioInput.value = '';
+  voiceReferences = (record.voices || []).map(saved => ({
+    file: restoreVoiceFile(saved),
+    name: saved.name || '',
+    text: saved.text || '',
+  })).filter(ref => ref.file);
+  updateDefaultVoiceStatus();
+  renderVoiceReferences();
+  return voiceReferences.length + (defaultReferenceFile ? 1 : 0);
+}
+
+async function clearVoiceLibrary() {
+  await withVoiceStore('readwrite', store => store.delete(ACTIVE_VOICE_LIBRARY));
+  defaultReferenceFile = null;
+  voiceReferences = [];
+  if (referenceAudioInput) referenceAudioInput.value = '';
+  updateDefaultVoiceStatus();
+  renderVoiceReferences();
+}
+
 async function applyRuntimeConfig() {
   const res = await fetch('/api/runtime-config');
   if (!res.ok) return;
@@ -244,19 +372,27 @@ function applySettings(data) {
   return applied;
 }
 
-function saveSettings() {
+async function saveSettings() {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(collectSettings(), null, 2));
-  showToast(tr('settings_saved'));
+  try {
+    await saveVoiceLibrary();
+    showToast(tr('settings_and_voices_saved', { count: voiceReferences.length + (defaultReferenceFile || referenceAudioInput?.files?.[0] ? 1 : 0) }));
+  } catch (err) {
+    showToast(tr('settings_saved_voice_failed', { error: err.message }));
+  }
 }
 
-function loadSettings() {
+async function loadSettings() {
   const raw = localStorage.getItem(SETTINGS_KEY);
   if (!raw) {
     showToast(tr('settings_missing'));
-    return;
+    return 0;
   }
   const count = applySettings(JSON.parse(raw));
-  showToast(tr('settings_loaded', { count }));
+  let voiceCount = 0;
+  try { voiceCount = await loadVoiceLibrary(); } catch (err) { console.warn('Failed to load voice library', err); }
+  showToast(tr('settings_and_voices_loaded', { count, voiceCount }));
+  return count;
 }
 
 function exportSettings() {
@@ -282,9 +418,10 @@ async function importSettings(file) {
   importSettingsInput.value = '';
 }
 
-function clearSettings() {
+async function clearSettings() {
   localStorage.removeItem(SETTINGS_KEY);
-  showToast(tr('settings_cleared'));
+  try { await clearVoiceLibrary(); } catch (err) { console.warn('Failed to clear voice library', err); }
+  showToast(tr('settings_and_voices_cleared'));
 }
 
 async function loadEdgeVoices(refresh = false) {
@@ -411,6 +548,133 @@ function renderDownloads(files) {
   }
 }
 
+function baseName(fileName) {
+  return String(fileName || '').replace(/\.[^.]+$/, '').trim().toLowerCase();
+}
+
+function buildBatchItems() {
+  const videos = [...(videoFile?.files || [])];
+  const subtitles = [...(subtitleFile?.files || [])];
+  if (!videos.length) throw new Error(tr('video_required'));
+  if (!batchMode?.checked && videos.length > 1) throw new Error(tr('single_video_only'));
+  if (subtitleSource?.value === 'whisper') return videos.map(video => ({ video, subtitle: null }));
+  if (!subtitles.length) throw new Error(tr('subtitle_required'));
+  if (!batchMode?.checked) return [{ video: videos[0], subtitle: subtitles[0] }];
+
+  const subtitleByBase = new Map();
+  for (const subtitle of subtitles) {
+    const key = baseName(subtitle.name);
+    if (subtitleByBase.has(key)) throw new Error(tr('duplicate_batch_name', { name: key }));
+    subtitleByBase.set(key, subtitle);
+  }
+  const used = new Set();
+  const items = videos.map(video => {
+    const subtitle = subtitleByBase.get(baseName(video.name)) || null;
+    if (subtitle) used.add(subtitle);
+    return { video, subtitle };
+  });
+  const missingItems = items.filter(item => !item.subtitle);
+  const unusedSubtitles = subtitles.filter(subtitle => !used.has(subtitle));
+  if (missingItems.length) {
+    if (missingItems.length !== unusedSubtitles.length || videos.length !== subtitles.length) {
+      const missing = missingItems.map(item => item.video.name).join(', ');
+      throw new Error(tr('batch_pair_failed', { names: missing }));
+    }
+    missingItems.forEach((item, index) => { item.subtitle = unusedSubtitles[index]; });
+  }
+  return items;
+}
+
+function buildJobFormData(item) {
+  const fd = new FormData(form);
+  fd.delete('video');
+  fd.delete('subs');
+  fd.delete('reference_audio');
+  fd.delete('voice_ref_names');
+  fd.delete('voice_ref_texts');
+  fd.delete('voice_ref_audios');
+  fd.append('video', item.video, item.video.name);
+  if (item.subtitle) fd.append('subs', item.subtitle, item.subtitle.name);
+  const defaultFile = defaultReferenceFile || referenceAudioInput?.files?.[0] || null;
+  if (defaultFile) fd.append('reference_audio', defaultFile, defaultFile.name);
+  if (!form.load_denoiser.checked) fd.set('load_denoiser', 'false');
+  if (!form.strict_voice_lock.checked) fd.set('strict_voice_lock', 'false');
+  if (!form.reference_preprocess.checked) fd.set('reference_preprocess', 'false');
+  if (!form.force_fit.checked) fd.set('force_fit', 'false');
+  if (!form.whisper_vad_filter.checked) fd.set('whisper_vad_filter', 'false');
+  if (!form.auto_speaker_tags.checked) fd.set('auto_speaker_tags', 'false');
+  if (batchMode?.checked && batchUseSubtitleDirect?.checked && item.subtitle) {
+    fd.set('llm_provider', 'none');
+    fd.set('auto_speaker_tags', 'false');
+  }
+  appendVoiceReferences(fd);
+  return fd;
+}
+
+async function postJob(item) {
+  const res = await fetch('/api/jobs', { method: 'POST', body: buildJobFormData(item) });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+async function waitForJobTerminal(jobId) {
+  while (true) {
+    const res = await fetch(`/api/jobs/${jobId}`);
+    if (!res.ok) throw new Error(await res.text());
+    const snap = await res.json();
+    updateSnapshot(snap);
+    if (['done', 'error', 'cancelled'].includes(snap.status)) return snap;
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+}
+
+function showBatchProgress(current, total, name, status = '') {
+  if (!batchStatus) return;
+  batchStatus.classList.remove('is-hidden');
+  batchStatus.textContent = tr('batch_progress', { current, total, name, status });
+}
+
+async function runBatch(items) {
+  activeBatch = true;
+  batchCancelled = false;
+  startBtn.disabled = true;
+  stopBtn.disabled = true;
+  const results = [];
+  try {
+    for (let index = 0; index < items.length; index++) {
+      if (batchCancelled) break;
+      const item = items[index];
+      showBatchProgress(index + 1, items.length, item.video.name, tr('uploading'));
+      autoLoadedFinal = false;
+      const snap = await postJob(item);
+      currentJobId = snap.id;
+      updateSnapshot(snap);
+      connectEvents(currentJobId);
+      showBatchProgress(index + 1, items.length, item.video.name, tr('running'));
+      const terminal = await waitForJobTerminal(currentJobId);
+      if (terminal.status === 'done') {
+        results.push(terminal);
+      } else if (batchCancelled) {
+        break;
+      } else {
+        throw new Error(tr('batch_job_failed', { name: item.video.name, status: terminal.status }));
+      }
+    }
+    if (batchCancelled) {
+      hint.textContent = tr('batch_cancelled', { count: results.length, total: items.length });
+    } else {
+      hint.textContent = tr('batch_done', { count: results.length });
+      showBatchProgress(results.length, items.length, '', tr('done'));
+      autoLoadedFinal = true;
+      await loadTimelineAndSegments();
+    }
+  } finally {
+    activeBatch = false;
+    startBtn.disabled = false;
+    stopBtn.disabled = true;
+  }
+}
+
 function updateSnapshot(snap) {
   jobStatus.textContent = `${snap.status} — ${snap.current_pass_name || '-'}`;
   jobIdBox.textContent = snap.id || '-';
@@ -418,8 +682,8 @@ function updateSnapshot(snap) {
   if (snap.tts_total) ttsProgress.textContent = `TTS: ${snap.tts_current}/${snap.tts_total}`;
   renderDownloads(snap.files || {});
   stopBtn.disabled = snap.status !== 'running';
-  startBtn.disabled = snap.status === 'running';
-  if (snap.status === 'done' && !autoLoadedFinal) {
+  startBtn.disabled = activeBatch || snap.status === 'running';
+  if (snap.status === 'done' && !activeBatch && !autoLoadedFinal) {
     autoLoadedFinal = true;
     loadTimelineAndSegments();
   }
@@ -453,11 +717,11 @@ function connectEvents(jobId) {
 }
 
 
-saveSettingsBtn?.addEventListener('click', saveSettings);
-loadSettingsBtn?.addEventListener('click', loadSettings);
+saveSettingsBtn?.addEventListener('click', () => saveSettings());
+loadSettingsBtn?.addEventListener('click', () => loadSettings());
 exportSettingsBtn?.addEventListener('click', exportSettings);
 importSettingsInput?.addEventListener('change', (ev) => importSettings(ev.target.files?.[0]));
-clearSettingsBtn?.addEventListener('click', clearSettings);
+clearSettingsBtn?.addEventListener('click', () => clearSettings());
 loadEdgeVoicesBtn?.addEventListener('click', () => loadEdgeVoices(false));
 refreshEdgeVoicesBtn?.addEventListener('click', () => loadEdgeVoices(true));
 edgeVoiceLocale?.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); loadEdgeVoices(false); } });
@@ -472,13 +736,27 @@ voiceRefsList?.addEventListener('click', ev => {
   voiceReferences.splice(Number(button.closest('.voice-ref-row').dataset.index), 1);
   renderVoiceReferences();
 });
+referenceAudioInput?.addEventListener('change', () => {
+  defaultReferenceFile = referenceAudioInput.files?.[0] || null;
+  updateDefaultVoiceStatus();
+});
+clearDefaultVoiceBtn?.addEventListener('click', () => {
+  defaultReferenceFile = null;
+  if (referenceAudioInput) referenceAudioInput.value = '';
+  updateDefaultVoiceStatus();
+});
+batchMode?.addEventListener('change', updateBatchUI);
 subtitleSource?.addEventListener('change', updateSubtitleSourceUI);
 updateSubtitleSourceUI();
+updateBatchUI();
+updateDefaultVoiceStatus();
 
 // Load saved settings automatically only when the user has previously saved them.
 document.addEventListener('DOMContentLoaded', () => {
   if (localStorage.getItem(SETTINGS_KEY)) {
-    try { loadSettings(); } catch (err) { console.warn('Failed to auto-load settings', err); }
+    loadSettings().catch(err => console.warn('Failed to auto-load settings', err));
+  } else {
+    loadVoiceLibrary().catch(err => console.warn('Failed to auto-load voice library', err));
   }
   applyRuntimeConfig().catch(err => console.warn('Failed to load runtime config', err));
 });
@@ -493,25 +771,19 @@ form.addEventListener('submit', async (e) => {
   timeline.innerHTML = '';
   timelineSummary.innerHTML = '';
 
-  const fd = new FormData(form);
-  if (!form.load_denoiser.checked) fd.set('load_denoiser', 'false');
-  if (!form.strict_voice_lock.checked) fd.set('strict_voice_lock', 'false');
-  if (!form.reference_preprocess.checked) fd.set('reference_preprocess', 'false');
-  if (!form.force_fit.checked) fd.set('force_fit', 'false');
-  if (!form.whisper_vad_filter.checked) fd.set('whisper_vad_filter', 'false');
-  if (!form.auto_speaker_tags.checked) fd.set('auto_speaker_tags', 'false');
-
   try {
-    appendVoiceReferences(fd);
-    const res = await fetch('/api/jobs', { method: 'POST', body: fd });
-    if (!res.ok) throw new Error(await res.text());
-    const snap = await res.json();
-    currentJobId = snap.id;
-    updateSnapshot(snap);
-    connectEvents(currentJobId);
-    if (pollTimer) clearInterval(pollTimer);
-    pollTimer = setInterval(fetchStatus, 2500);
-    hint.textContent = tr('job_started', { id: currentJobId });
+    const items = buildBatchItems();
+    if (batchMode?.checked || items.length > 1) {
+      await runBatch(items);
+    } else {
+      const snap = await postJob(items[0]);
+      currentJobId = snap.id;
+      updateSnapshot(snap);
+      connectEvents(currentJobId);
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(fetchStatus, 2500);
+      hint.textContent = tr('job_started', { id: currentJobId });
+    }
   } catch (err) {
     hint.textContent = tr('failed', { error: err.message });
     startBtn.disabled = false;
@@ -519,6 +791,7 @@ form.addEventListener('submit', async (e) => {
 });
 
 stopBtn.addEventListener('click', async () => {
+  if (activeBatch) batchCancelled = true;
   if (!currentJobId) return;
   await fetch(`/api/jobs/${currentJobId}/stop`, { method: 'POST' });
   fetchStatus();

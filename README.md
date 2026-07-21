@@ -265,6 +265,14 @@ The app also automatically prefers `/opt/ffmpeg` when that directory contains `f
 6. Start the job and monitor live logs.
 7. Download the final video, subtitles, WAV tracks and JSON metadata.
 
+### Browser voice library
+
+**Save settings** stores the current default reference voice and named `male_N`/`female_N` references, including their transcripts, as blobs in browser IndexedDB. Saved voices are restored on the next visit and are attached automatically to new jobs. **Clear saved** removes both settings and the saved voice library. This storage is local to the current browser profile and origin; it is not shared across browsers or devices.
+
+### Batch video/subtitle jobs
+
+Enable **Batch multiple videos/subtitles**, select multiple videos and translated/tagged subtitle files, and start the job. **Use translated/tagged subtitles directly** is enabled by default and disables LLM translation and automatic speaker tagging for those batch requests. Files with the same base name are paired first (`episode01.mp4` with `episode01.srt`). When all names differ but the file counts match, the selected order is used. Jobs run sequentially so VoxCPM does not load concurrently for multiple videos. The Stop button cancels the current job and prevents the remaining batch items from starting.
+
 ### Interface language
 
 Use the language selector in the top-right corner to switch between **Tiếng Việt** and **English**. The choice is stored only in browser `localStorage`; it does not change subtitle source language, translation target language, prompts, or job output.
@@ -454,6 +462,7 @@ Intermediate files remain under `jobs/`. Start the new container, open **Job his
 - Replace the example CLIProxyAPI client key before any network exposure.
 - Never commit `.env`, `docker/cliproxy/config.yaml`, `docker/cliproxy/auths/`, job uploads or logs.
 - Uploaded video/audio/subtitle data is stored unencrypted under `jobs/`.
+- Reference voices saved with **Save settings** are stored unencrypted in this browser's IndexedDB until **Clear saved** is used or browser site data is cleared.
 - Review the usage terms of every model, voice, API and source video before publishing generated media.
 
 ## Project layout

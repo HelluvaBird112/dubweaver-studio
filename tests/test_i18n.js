@@ -28,10 +28,14 @@ const vietnamese = loadI18n();
 assert.equal(vietnamese.locale, 'vi');
 assert.equal(vietnamese.lookup('Job history / resume'), 'Lịch sử / tiếp tục job');
 assert.equal(vietnamese.t('jobs_found', { count: 3 }), 'Tìm thấy 3 job.');
+assert.equal(vietnamese.t('settings_and_voices_saved', { count: 4 }), 'Đã lưu settings và 4 voice vào trình duyệt.');
+assert.equal(vietnamese.t('batch_progress', { current: 2, total: 5, name: 'tap02.mp4', status: 'đang chạy' }), 'Batch 2/5: tap02.mp4 đang chạy');
 
 const english = loadI18n('en');
 assert.equal(english.locale, 'en');
 assert.equal(english.lookup('Lịch sử'), 'History');
 assert.equal(english.t('jobs_found', { count: 3 }), 'Found 3 jobs.');
+assert.equal(english.t('settings_and_voices_saved', { count: 4 }), 'Saved settings and 4 voices in this browser.');
+assert.equal(english.t('batch_progress', { current: 2, total: 5, name: 'ep02.mp4', status: 'running' }), 'Batch 2/5: ep02.mp4 running');
 
 console.log('i18n runtime OK');

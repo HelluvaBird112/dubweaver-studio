@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>DubWeaver Studio v4.6</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/style.css?v=5.4.0" />
+  <link rel="stylesheet" href="/static/style.css?v=5.5.0" />
 </head>
 <body>
   <main class="page">
@@ -74,7 +74,7 @@
         <div class="settings-toolbar">
           <div>
             <b>Saved settings</b>
-            <span class="hint">Lưu cấu hình vào trình duyệt. File upload và API key không được lưu để tránh lộ dữ liệu.</span>
+            <span class="hint">Lưu cấu hình và thư viện voice vào trình duyệt. API key và các file upload khác không được lưu.</span>
           </div>
           <div class="button-row small">
             <button type="button" id="saveSettingsBtn" class="secondary">Save settings</button>
@@ -88,8 +88,14 @@
 
         <details open class="section-box input-section">
           <summary>Video, phụ đề & giọng mẫu</summary>
-          <label>Video file <span class="tip" data-tip="Video gốc. Nên dùng mp4/h264 để mux nhanh bằng stream copy.">?</span>
-            <input name="video" type="file" accept="video/*,.mp4,.mov,.mkv,.webm" required />
+          <div class="multi-voice-box batch-box">
+            <label class="checkbox-row"><input name="batch_mode" id="batchMode" type="checkbox" value="true" /> Batch nhiều video/subtitle</label>
+            <label class="checkbox-row"><input name="batch_use_subtitle_direct" id="batchUseSubtitleDirect" type="checkbox" value="true" checked /> Dùng trực tiếp subtitle đã dịch/mark, không gọi LLM lại</label>
+            <p class="hint">Các file được ghép theo tên không có phần mở rộng, ví dụ <code>tap01.mp4</code> với <code>tap01.srt</code>, rồi chạy tuần tự để tránh quá tải GPU.</p>
+            <div id="batchStatus" class="hint is-hidden" role="status"></div>
+          </div>
+          <label>Video file <span class="tip" data-tip="Video gốc. Bật batch để chọn nhiều video; nên dùng mp4/h264 để mux nhanh bằng stream copy.">?</span>
+            <input name="video" id="videoFile" type="file" accept="video/*,.mp4,.mov,.mkv,.webm" required />
           </label>
           <div class="two-col">
             <label>Subtitle source <span class="tip" data-tip="Upload file có sẵn hoặc để faster-whisper tự nghe audio trong video và tạo SRT.">?</span>
@@ -155,8 +161,12 @@
             </label>
           </div>
           <label>Default reference voice/audio <span class="tip" data-tip="Giọng mặc định cho phụ đề không có tag hoặc khi không tìm được fallback theo giới tính. Multi-speaker reference bên dưới được ưu tiên khi có tag [male_N]/[female_N].">?</span>
-            <input name="reference_audio" type="file" accept="audio/*,.wav,.mp3,.m4a,.flac" />
+            <input name="reference_audio" id="referenceAudio" type="file" accept="audio/*,.wav,.mp3,.m4a,.flac" />
           </label>
+          <div class="default-voice-actions">
+            <span id="defaultVoiceStatus" class="hint">Chưa chọn default reference voice.</span>
+            <button type="button" id="clearDefaultVoiceBtn" class="secondary danger-soft is-hidden">Xóa default voice</button>
+          </div>
           <label>Default reference text <span class="tip" data-tip="Transcript CHÍNH XÁC của default reference audio. Nếu không chắc chính xác 100%, để trống và dùng clone mode reference.">?</span>
             <input name="reference_text" type="text" placeholder="Transcript đúng từng chữ của audio mẫu, nếu có" />
           </label>
@@ -491,7 +501,7 @@ Bối cảnh: nữ chính Tiểu Tuệ chuyển đến Đồng Lý sau biến c�
     </section>
   </main>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
-  <script src="/static/i18n.js?v=1.0.0"></script>
-  <script src="/static/app.js?v=5.4.0"></script>
+  <script src="/static/i18n.js?v=1.1.0"></script>
+  <script src="/static/app.js?v=5.5.0"></script>
 </body>
 </html>

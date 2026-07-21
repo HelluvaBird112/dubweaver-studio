@@ -335,6 +335,9 @@ button.danger, #stopBtn { color: white; background: #9f3347; }
 .voice-ref-name { grid-area: name; }
 .voice-ref-text { grid-area: text; }
 .voice-ref-row .remove-voice-ref { grid-area: remove; min-height: 34px; padding: 4px; }
+.default-voice-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: -5px; }
+.default-voice-actions button { min-height: 32px; padding: 5px 9px; }
+.batch-box { margin-bottom: 10px; }
 .speaker-label { color: #7dd3fc; font-size: 9px; font-weight: 700; }
 .edge-panel {
   margin: 10px;
