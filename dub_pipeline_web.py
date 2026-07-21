@@ -2393,11 +2393,13 @@ def separate_background_demucs(video: Path, workdir: Path, model: str = "htdemuc
     cmd = [sys.executable, "-m", "demucs", "--two-stems=vocals", "-n", model, "-o", str(sep_root), str(original_wav)]
     log(f"[INFO] Running Demucs background separation with model={model}. This can take a while...")
     try:
-        run_cmd(cmd)
+        run_cmd(cmd, capture=True)
     except Exception as exc:
         raise RuntimeError(
-            "Demucs separation failed. Install it in the same venv with `pip install demucs`, "
-            "or choose mix mode duck/lower_original. Original error: " + str(exc)
+            "Demucs separation failed while running in the same Python environment as the UI. "
+            "Common causes are a failed model download, CUDA/torch runtime mismatch, missing ffmpeg access, "
+            "or an unsupported/corrupt input audio file. Choose mix mode duck/lower_original to skip separation. "
+            "Original error: " + str(exc)
         )
 
     found = find_demucs_no_vocals(sep_root, original_wav.stem)
