@@ -12,9 +12,11 @@ from dub_pipeline_web import (
     VoxCPMTTS,
     count_speech_units,
     merge_cues_to_segments,
+    mix_final_audio,
     parse_subtitle,
     save_cues_srt,
     save_dub_subtitles_srt,
+    separate_background_demucs,
     transcribe_video_with_whisper,
     translate_segments,
 )
@@ -187,6 +189,47 @@ class MultiSpeakerTests(unittest.TestCase):
             original = Path(tmp) / "original.srt"
             save_dub_subtitles_srt([segment], actual, original)
             self.assertIn("[female_1] Xin chào", actual.read_text(encoding="utf-8"))
+
+
+    def test_mix_final_audio_defaults_demucs_to_cuda_device(self):
+        seen = {}
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch("dub_pipeline_web.ffprobe_has_audio", return_value=True), \
+             patch("dub_pipeline_web.mix_background_with_dub"), \
+             patch("dub_pipeline_web.separate_background_demucs", return_value=Path(tmp) / "bg.wav") as separate:
+            mix_final_audio(
+                Path(tmp) / "input.mp4",
+                Path(tmp) / "dub.wav",
+                Path(tmp) / "final.wav",
+                "separate_background",
+                0.75,
+                Path(tmp),
+            )
+            seen["device"] = separate.call_args.args[3]
+
+        self.assertEqual(seen["device"], "cuda")
+
+    def test_demucs_can_use_cpu_device(self):
+        commands = []
+
+        def fake_run_cmd(cmd, **kwargs):
+            commands.append(cmd)
+            if "-m" in cmd and "demucs" in cmd:
+                out_dir = Path(cmd[cmd.index("-o") + 1]) / "htdemucs" / "original_audio_for_demucs"
+                out_dir.mkdir(parents=True, exist_ok=True)
+                (out_dir / "no_vocals.wav").write_bytes(b"wav")
+            return types.SimpleNamespace(returncode=0)
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch("dub_pipeline_web.extract_audio_for_separation"), \
+             patch("dub_pipeline_web.ffprobe_duration_ms", return_value=0), \
+             patch("dub_pipeline_web.run_cmd", fake_run_cmd):
+            separate_background_demucs(Path(tmp) / "input.mp4", Path(tmp), device="cpu")
+
+        demucs_cmd = commands[0]
+        self.assertIn("--device", demucs_cmd)
+        self.assertEqual(demucs_cmd[demucs_cmd.index("--device") + 1], "cpu")
 
 
 if __name__ == "__main__":

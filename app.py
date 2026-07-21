@@ -319,6 +319,7 @@ def build_pipeline_cmd(config: dict[str, Any]) -> list[str]:
     add_arg(cmd, "--mix-mode", config["mix_mode"])
     add_arg(cmd, "--original-volume", config["original_volume"])
     add_arg(cmd, "--separation-model", config.get("separation_model"))
+    add_arg(cmd, "--demucs-device", config.get("demucs_device"))
     add_arg(cmd, "--background-audio", config.get("background_audio"))
     if config.get("resume"):
         cmd.append("--resume")
@@ -571,6 +572,7 @@ async def create_job(
     mix_mode: str = Form("duck"),
     original_volume: float = Form(0.45),
     separation_model: str = Form("htdemucs"),
+    demucs_device: str = Form("cuda"),
 ) -> JSONResponse:
     if subtitle_source not in {"upload", "whisper"}:
         raise HTTPException(400, "Invalid subtitle_source")
@@ -582,6 +584,8 @@ async def create_job(
         raise HTTPException(400, "Invalid tts_backend")
     if mix_mode not in {"duck", "lower_original", "replace", "separate_background", "background_file"}:
         raise HTTPException(400, "Invalid mix_mode")
+    if demucs_device not in {"cpu", "cuda", "auto"}:
+        raise HTTPException(400, "Invalid demucs_device")
     if clone_mode not in {"auto", "reference", "prompt", "hifi", "none"}:
         raise HTTPException(400, "Invalid clone_mode")
     if tts_backend == "command" and not tts_command.strip():
@@ -744,6 +748,7 @@ async def create_job(
         "mix_mode": mix_mode,
         "original_volume": original_volume,
         "separation_model": separation_model.strip() or "htdemucs",
+        "demucs_device": demucs_device,
     }
 
     job = Job(id=job_id, root=root)

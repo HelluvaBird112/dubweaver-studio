@@ -22,6 +22,7 @@ class MultiSpeakerUploadTests(unittest.TestCase):
         self.assertIn('id="videoFile"', index.text)
         self.assertIn('id="referenceAudio"', index.text)
         self.assertIn('name="source_lang"', index.text)
+        self.assertIn('name="demucs_device"', index.text)
         self.assertIn('id="languageSelect"', index.text)
         self.assertIn('/static/i18n.js', index.text)
         translations = client.get("/static/i18n.js")
@@ -81,10 +82,13 @@ class MultiSpeakerUploadTests(unittest.TestCase):
             self.assertEqual(Path(captured["out"]).parent.parent.name, "batch_outputs")
             self.assertEqual(captured["batch_output_group"], "batch_test_001")
             self.assertEqual(captured["batch_output_name"], "input.mp4")
+            self.assertEqual(captured["demucs_device"], "cuda")
             self.assertIn("--skip-translation", web_app.build_pipeline_cmd(captured))
             cmd = web_app.build_pipeline_cmd(captured)
             self.assertIn("--source-lang", cmd)
             self.assertIn("English (en)", cmd)
+            self.assertIn("--demucs-device", cmd)
+            self.assertIn("cuda", cmd)
 
     def test_whisper_job_does_not_require_subtitle_upload(self):
         captured = {}

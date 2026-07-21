@@ -432,6 +432,15 @@ Bối cảnh: nữ chính Tiểu Tuệ chuyển đến Đồng Lý sau biến c�
             <label>Demucs model <span class="tip" data-tip="Model dùng cho mix mode separate_background. htdemucs là mặc định cân bằng chất lượng/tốc độ. Cần cài: pip install demucs.">?</span>
               <input name="separation_model" value="htdemucs" />
             </label>
+            <label>Demucs device <span class="tip" data-tip="Thiết bị chạy Demucs. GPU nhanh hơn; nếu gặp CUDA out of memory thì đổi sang CPU.">?</span>
+              <select name="demucs_device">
+                <option value="cuda" selected>cuda</option>
+                <option value="cpu">cpu</option>
+                <option value="auto">auto</option>
+              </select>
+            </label>
+          </div>
+          <div class="two-col">
             <label>Upload background/no-vocals audio <span class="tip" data-tip="Tùy chọn. Dùng khi bạn đã tự tách nhạc nền bằng UVR/Demucs ngoài app. Chọn mix mode background_file để dùng file này.">?</span>
               <input name="background_audio" type="file" accept="audio/*,.wav,.mp3,.m4a,.flac" />
             </label>

@@ -2370,7 +2370,7 @@ def find_demucs_no_vocals(out_dir: Path, stem_name: str) -> Optional[Path]:
     return candidates[0] if candidates else None
 
 
-def separate_background_demucs(video: Path, workdir: Path, model: str = "htdemucs") -> Path:
+def separate_background_demucs(video: Path, workdir: Path, model: str = "htdemucs", device: str = "cpu") -> Path:
     """Extract no-vocals/background audio from original video using Demucs.
 
     This is optional and much better than simply lowering the whole original
@@ -2390,8 +2390,11 @@ def separate_background_demucs(video: Path, workdir: Path, model: str = "htdemuc
     extract_audio_for_separation(video, original_wav)
 
     # Prefer python -m demucs so it uses the same venv as the UI.
-    cmd = [sys.executable, "-m", "demucs", "--two-stems=vocals", "-n", model, "-o", str(sep_root), str(original_wav)]
-    log(f"[INFO] Running Demucs background separation with model={model}. This can take a while...")
+    cmd = [sys.executable, "-m", "demucs", "--two-stems=vocals", "-n", model, "-o", str(sep_root)]
+    if device != "auto":
+        cmd.extend(["--device", device])
+    cmd.append(str(original_wav))
+    log(f"[INFO] Running Demucs background separation with model={model}, device={device}. This can take a while...")
     try:
         run_cmd(cmd, capture=True)
     except Exception as exc:
@@ -2432,7 +2435,7 @@ def mix_background_with_dub(background_audio: Path, dub_track: Path, out_audio: 
     ]
     run_cmd(cmd)
 
-def mix_final_audio(video: Path, dub_track: Path, out_audio: Path, mode: str, original_volume: float, workdir: Path, separation_model: str = "htdemucs", background_audio: str = "") -> None:
+def mix_final_audio(video: Path, dub_track: Path, out_audio: Path, mode: str, original_volume: float, workdir: Path, separation_model: str = "htdemucs", background_audio: str = "", demucs_device: str = "cuda") -> None:
     has_audio = ffprobe_has_audio(video)
     audio_fmt = "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
 
@@ -2446,7 +2449,7 @@ def mix_final_audio(video: Path, dub_track: Path, out_audio: Path, mode: str, or
         if not has_audio:
             log("[WARN] Input video has no audio; using dub-only replace mode.")
         else:
-            bg = separate_background_demucs(video, workdir, separation_model)
+            bg = separate_background_demucs(video, workdir, separation_model, demucs_device)
             mix_background_with_dub(bg, dub_track, out_audio, original_volume)
             return
 
@@ -2751,6 +2754,7 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--mix-mode", choices=["duck", "lower_original", "replace", "separate_background", "background_file"], default="duck", help="How to combine original audio and dub. separate_background uses Demucs no-vocals extraction; background_file uses uploaded/prepared no-vocals audio.")
     ap.add_argument("--original-volume", type=float, default=0.45, help="Original/background volume in final mix")
     ap.add_argument("--separation-model", default="htdemucs", help="Demucs model for --mix-mode separate_background")
+    ap.add_argument("--demucs-device", choices=["cpu", "cuda", "auto"], default="cuda", help="Device for Demucs separation. Use cpu if CUDA runs out of memory.")
     ap.add_argument("--background-audio", default="", help="Optional pre-separated background/no-vocals audio for --mix-mode background_file")
     ap.add_argument("--resume", action="store_true", help="Resume from existing workdir when possible instead of rebuilding every pass")
     ap.add_argument("--resume-from", choices=["auto", "translate", "tts", "mix", "mux"], default="auto", help="Resume point. auto chooses the latest usable intermediate files in workdir")
@@ -2974,7 +2978,7 @@ def main() -> None:
     if args.resume and resume_from == "mux" and final_audio.exists():
         log(f"      Reusing final audio: {final_audio}")
     else:
-        mix_final_audio(video, dub_track, final_audio, args.mix_mode, args.original_volume, workdir, args.separation_model, args.background_audio)
+        mix_final_audio(video, dub_track, final_audio, args.mix_mode, args.original_volume, workdir, args.separation_model, args.background_audio, args.demucs_device)
 
     log("[8/9] Muxing audio with video...")
     out.parent.mkdir(parents=True, exist_ok=True)
