@@ -637,6 +637,35 @@ def normalize_segment_text_for_tts(seg: Segment, target_lang: str) -> None:
 # LLM translation/adaptation
 # -----------------------------
 
+def target_language_profile(target_lang: str) -> tuple[str, str, str]:
+    """Return a stable language code, prompt label, and timing-budget label."""
+    raw = (target_lang or "").strip()
+    normalized = raw.casefold().replace("_", "-")
+    if normalized in {"km", "kh", "khmer", "cambodian"} or normalized.startswith("km-") or "khmer" in normalized or "ខ្មែរ" in raw:
+        return "km", "Khmer (ភាសាខ្មែរ, ISO 639-1: km)", "Khmer orthographic syllable units"
+    if normalized in {"my", "mm", "burmese", "myanmar"} or normalized.startswith("my-") or "burmese" in normalized or "myanmar" in normalized or "မြန်မာ" in raw:
+        return "my", "Myanmar/Burmese (မြန်မာဘာသာ, ISO 639-1: my)", "Myanmar orthographic syllable units"
+    if normalized in {"vi", "vie", "vietnamese", "tiếng việt", "tieng viet"} or normalized.startswith("vi-"):
+        return "vi", "Vietnamese (Tiếng Việt, ISO 639-1: vi)", "spoken syllables/words"
+    return normalized or "unknown", raw or "the requested target language", "spoken words/syllables"
+
+
+def target_language_rules(target_lang: str) -> str:
+    code, _, _ = target_language_profile(target_lang)
+    if code == "km":
+        return """
+- Chỉ viết bằng chữ Khmer tự nhiên; không trả về tiếng Việt/Thái, phiên âm Latin hoặc giải thích.
+- Dùng khẩu ngữ Khmer ngắn, rõ; khi rút gọn hãy bỏ từ đệm, lặp ý và mệnh đề phụ trước.
+- Tiếng Khmer không tách mọi từ bằng khoảng trắng: tuân thủ max_speech_units_hint, không đếm bằng whitespace.
+""".strip()
+    if code == "my":
+        return """
+- Chỉ viết bằng chữ Myanmar tự nhiên; không trả về tiếng Việt/Thái, phiên âm Latin hoặc giải thích.
+- Dùng khẩu ngữ Myanmar/Burmese ngắn, rõ; giảm tiểu từ và mệnh đề phụ khi timeline chật nhưng giữ đúng sắc thái/xưng hô.
+- Tiếng Myanmar không tách mọi từ bằng khoảng trắng: tuân thủ max_speech_units_hint, không đếm bằng whitespace.
+""".strip()
+    return ""
+
 def extract_json_array(text: str) -> list[dict[str, Any]]:
     text = text.strip()
     text = re.sub(r"^```(?:json)?", "", text, flags=re.I).strip()
@@ -670,6 +699,8 @@ class Translator:
         self.provider = provider
         self.model = model
         self.target_lang = target_lang
+        self.target_code, self.target_label, self.budget_unit_label = target_language_profile(target_lang)
+        self.target_specific_rules = target_language_rules(target_lang)
         self.glossary = glossary.strip()
         self.character_map = character_map.strip()
         self.translation_context = translation_context.strip()
@@ -836,6 +867,7 @@ Input subtitles:
                 "end_ms": s.end_ms,
                 "available_duration_ms": s.available_duration_ms,
                 "max_words_hint": s.max_words_hint,
+                "max_speech_units_hint": s.max_words_hint,
                 "speaker": s.speaker,
                 "zh": s.source_text,
             })
@@ -846,7 +878,7 @@ Input subtitles:
         prompt = f"""
 Bạn là biên tập viên lồng tiếng chuyên nghiệp cho video short tốc độ nhanh.
 
-Nhiệm vụ: dịch/adapt thoại tiếng Trung sang {self.target_lang} để TTS đọc vừa timeline.
+Nhiệm vụ: dịch/adapt thoại tiếng Trung sang {self.target_label} để TTS đọc vừa timeline.
 
 Luật bắt buộc:
 - Đây là lời thoại để LỒNG TIẾNG, không phải phụ đề đọc bằng mắt.
@@ -857,7 +889,7 @@ Luật bắt buộc:
 - Nếu không chắc đại từ đang chỉ ai: ưu tiên dùng tên riêng/chức danh/quan hệ như "người đó", "đứa trẻ", "họ", "người nhà", thay vì đoán "anh ấy/cô ấy".
 - Xưng hô phải nhất quán theo quan hệ và bối cảnh: bố/con, chị/em, cô/cháu, anh/em, ta/ngươi... Không tự đổi vai vế giữa các segment liền nhau.
 - Mỗi item phải đọc vừa trong available_duration_ms.
-- max_words_hint là ngân sách âm tiết/từ tiếng Việt. Mục tiêu nên <= max_words_hint, lý tưởng 70–90% nếu câu có nhiều dấu câu.
+- max_speech_units_hint là ngân sách {self.budget_unit_label}. Mục tiêu phải <= ngân sách, lý tưởng 70–90% nếu câu có nhiều dấu câu.
 - Nếu timeline < 1500ms: dùng câu cực ngắn, 1 mệnh đề, bỏ từ đệm.
 - Nếu timeline 1500–3000ms: tối đa 1–2 mệnh đề ngắn.
 - Nếu timeline > 3000ms: vẫn tránh câu dài văn viết; chia nhịp bằng dấu phẩy/chấm hỏi hợp lý.
@@ -865,6 +897,8 @@ Luật bắt buộc:
 - Không thêm ý mới, không làm đổi vai vế, không làm mềm câu chửi/đe dọa nếu nguồn đang gay gắt.
 - Với tiếng Việt: chuyển toàn bộ chữ số Ả Rập thành chữ để TTS đọc đúng. Ví dụ: 2016 -> năm hai nghìn không trăm mười sáu; 15 đồng -> mười lăm đồng; 80% -> tám mươi phần trăm; 12:30 -> mười hai giờ ba mươi. Không để các ký tự số 0-9 trong output, trừ mã/biển số bắt buộc.
 - Nếu input item có speaker dạng male_N/female_N thì PHẢI giữ nguyên bằng cách đặt [speaker] ở đầu text, ví dụ [male_1] Xin chào. Tag không tính vào ngân sách từ. Không tự đổi hoặc tự phát minh speaker.
+- Quy tắc riêng cho ngôn ngữ đích:
+{self.target_specific_rules or '- Dùng đúng ngôn ngữ đích đã yêu cầu và văn phong thoại tự nhiên.'}
 - Output phải là JSON array thuần, mỗi phần tử đúng schema: {{"id": number, "text": string}}.
 - Không markdown, không giải thích.
 {glossary_part}{character_part}{context_part}{extra_part}
@@ -888,14 +922,14 @@ Input JSON:
         prompt = f"""
 Bạn là biên tập viên lồng tiếng video short. Câu hiện tại đã TTS thử và QUÁ DÀI.
 
-Nhiệm vụ: rewrite ngắn hơn bằng {self.target_lang}, đủ tự nhiên để đọc thành tiếng.
+Nhiệm vụ: rewrite ngắn hơn bằng {self.target_label}, đủ tự nhiên để đọc thành tiếng.
 
 Thông số timing:
 - Available duration: {seg.available_duration_ms} ms
 - Current TTS duration: {tts_duration_ms} ms
 - Too-long ratio: {ratio}
-- Hard max words/syllables: {max(1, seg.max_words_hint - 1)}
-- Target words/syllables nên dùng: <= {target_words}
+- Hard max speech units ({self.budget_unit_label}): {max(1, seg.max_words_hint - 1)}
+- Target speech units nên dùng: <= {target_words}
 
 Luật rewrite:
 - Chỉ trả về câu thoại cuối cùng, không JSON, không quote, không giải thích.
@@ -907,11 +941,13 @@ Luật rewrite:
 - Ưu tiên câu nói đời thường/ngắn gọn, không văn viết.
 - Với tiếng Việt: chuyển toàn bộ chữ số thành chữ, không để ký tự số 0-9 trong output trừ mã riêng bắt buộc.
 - Nếu câu có nhiều mệnh đề, gom hoặc bỏ mệnh đề phụ ít quan trọng.
+- Quy tắc riêng cho ngôn ngữ đích:
+{self.target_specific_rules or '- Dùng đúng ngôn ngữ đích đã yêu cầu và văn phong thoại tự nhiên.'}
 {character_part}{context_part}{extra_part}
 Original Chinese:
 {seg.source_text}
 
-Current {self.target_lang}:
+Current {self.target_label}:
 {current_text}
 """.strip()
         raw = self._call(prompt).strip()
@@ -949,6 +985,7 @@ Current {self.target_lang}:
                 "available_end_ms": seg.available_end_ms,
                 "available_duration_ms": seg.available_duration_ms,
                 "max_words_hint": max(1, seg.max_words_hint - 1),
+                "max_speech_units_hint": max(1, seg.max_words_hint - 1),
                 "current_tts_duration_ms": tts_duration_ms,
                 "too_long_ratio": ratio,
                 "source_zh": seg.source_text,
@@ -958,7 +995,7 @@ Current {self.target_lang}:
         prompt = f"""
 Bạn là biên tập viên lồng tiếng video short. Các câu sau đã TTS thử hoặc bị ước lượng là QUÁ DÀI so với timeline.
 
-Nhiệm vụ: rewrite hàng loạt sang {self.target_lang} để ngắn hơn, vẫn tự nhiên khi đọc thành tiếng.
+Nhiệm vụ: rewrite hàng loạt sang {self.target_label} để ngắn hơn, vẫn tự nhiên khi đọc thành tiếng.
 
 Yêu cầu bắt buộc:
 - Output JSON array thuần, mỗi phần tử đúng schema: {{"id": number, "text": string}}.
@@ -966,11 +1003,13 @@ Yêu cầu bắt buộc:
 - Không giải thích, không markdown.
 - Giữ nghĩa lõi, cảm xúc, punchline, tên riêng, quan hệ xưng hô và giới tính nhân vật.
 - Không đổi giới tính đại từ so với Character map/gender lock. Nếu mơ hồ, dùng tên riêng/chức danh thay vì anh ấy/cô ấy.
-- Mỗi output phải <= max_words_hint, tốt nhất 70–90% max_words_hint nếu item có too_long_ratio > 1.15.
+- Mỗi output phải <= max_speech_units_hint ({self.budget_unit_label}), tốt nhất 70–90% ngân sách nếu item có too_long_ratio > 1.15.
 - Nếu too_long_ratio > 1.25: cắt mạnh 25–40% số âm tiết.
 - Nếu too_long_ratio > 1.50: viết cực ngắn, chỉ giữ ý chính và cảm xúc.
 - Cắt theo thứ tự: trạng ngữ -> từ đệm -> chi tiết phụ -> lặp ý. Không cắt thông tin làm đổi nghĩa.
 - Câu phải là thoại nói được, không văn viết, không dùng câu quá dài nhiều mệnh đề.
+- Quy tắc riêng cho ngôn ngữ đích:
+{self.target_specific_rules or '- Dùng đúng ngôn ngữ đích đã yêu cầu và văn phong thoại tự nhiên.'}
 {character_part}{context_part}{extra_part}
 Input JSON:
 {json.dumps(payload, ensure_ascii=False, indent=2)}
@@ -996,6 +1035,8 @@ def translate_segments(
     translator: Translator,
     translation_json: Optional[Path],
     workdir: Path,
+    *,
+    skip_translation: bool = False,
 ) -> None:
     if translation_json:
         by_id: dict[int, tuple[str, str]] = {}
@@ -1033,6 +1074,15 @@ def translate_segments(
                 s.notes.append("missing_translation_json_item_used_source")
             s.adapted_text = s.target_text
             normalize_segment_text_for_tts(s, translator.target_lang)
+        return
+
+    if skip_translation:
+        log("[LLM] Translation skipped; using uploaded subtitle text directly while keeping LLM rewrite enabled.")
+        for s in segments:
+            s.target_text = s.source_text
+            s.adapted_text = s.target_text
+            normalize_segment_text_for_tts(s, translator.target_lang)
+            s.notes.append("translation_skipped_used_subtitle_text")
         return
 
     if translator.provider == "none":
@@ -1941,16 +1991,53 @@ def _fallback_overlong_segment(
     )
 
 
-def count_speech_units(text: str) -> int:
-    # For Vietnamese, whitespace-separated tokens are a decent syllable proxy.
-    # For CJK fallback, count non-punctuation characters.
-    text = (text or "").strip()
+def count_speech_units(text: str, target_lang: str = "") -> int:
+    """Estimate spoken units without assuming every language separates words.
+
+    Khmer and Myanmar commonly contain several spoken units inside one
+    whitespace token, so their script bases are a safer timing proxy.
+    """
+    text, _ = split_speaker_tag((text or "").strip())
     if not text:
         return 0
+    code, _, _ = target_language_profile(target_lang)
+    if code == "km":
+        units = 0
+        after_coeng = False
+        for char in text:
+            point = ord(char)
+            if point == 0x17D2:  # COENG: following consonant belongs to the same cluster.
+                after_coeng = True
+                continue
+            if 0x1780 <= point <= 0x17B3:
+                if not after_coeng:
+                    units += 1
+                after_coeng = False
+            elif not char.isspace():
+                after_coeng = False
+        return units
+    if code == "my":
+        units = 0
+        after_virama = False
+        for char in text:
+            point = ord(char)
+            if point == 0x1039:  # VIRAMA: stacked consonant remains in one cluster.
+                after_virama = True
+                continue
+            in_myanmar_block = (0x1000 <= point <= 0x109F) or (0xAA60 <= point <= 0xAA7F) or (0xA9E0 <= point <= 0xA9FF)
+            if in_myanmar_block and char.isalpha():
+                if not after_virama:
+                    units += 1
+                after_virama = False
+            elif not char.isspace():
+                after_virama = False
+        return units
+    if code in {"zh", "ja"} or re.search(r"[\u3400-\u9fff\u3040-\u30ff]", text):
+        return len(re.findall(r"[\u3400-\u9fff\u3040-\u30ff]", text))
     words = re.findall(r"[\wÀ-ỹ]+", text, flags=re.UNICODE)
     if words:
         return len(words)
-    return len(re.findall(r"[^\s\p{P}]", text)) if False else len(re.sub(r"[\s，。！？,.!?;:、]", "", text))
+    return len(re.sub(r"[\s，。！？,.!?;:、]", "", text))
 
 
 def pre_rewrite_by_text_budget(segments: list[Segment], translator: Translator) -> None:
@@ -1963,7 +2050,7 @@ def pre_rewrite_by_text_budget(segments: list[Segment], translator: Translator) 
     items: list[tuple[Segment, str, int]] = []
     for seg in segments:
         text = seg.adapted_text or seg.target_text or seg.source_text
-        units = count_speech_units(text)
+        units = count_speech_units(text, translator.target_lang)
         if seg.max_words_hint > 0 and units > max(2, int(seg.max_words_hint * 1.12)):
             # Fake duration only for prompting severity. Real duration is measured after TTS.
             ratio = units / max(1, seg.max_words_hint)
@@ -1996,6 +2083,14 @@ def synthesize_and_fit(
     force_fit: bool,
     resume_existing: bool = False,
 ) -> None:
+    if translator.enabled() and max_rewrite_rounds > 0:
+        log(
+            f"[LLM] Rewrite enabled: provider={translator.provider}; target={translator.target_label}; "
+            f"rounds={max_rewrite_rounds}; budget_unit={translator.budget_unit_label}"
+        )
+    else:
+        reason = "llm_provider=none" if not translator.enabled() else "max_rewrite_rounds=0"
+        log(f"[LLM] Rewrite disabled: {reason}")
     pre_rewrite_by_text_budget([s for s in segments if not (resume_existing and s.status == "ok" and segment_wav_exists(s))], translator)
 
     raw_dir = workdir / "04_tts_raw"
@@ -2053,6 +2148,13 @@ def synthesize_and_fit(
                 "dur_ms": dur_ms,
                 "ratio": ratio,
             })
+
+    if not pending:
+        log(f"[LLM] Rewrite not needed: all TTS segments fit within max_atempo={max_atempo:.3f}.")
+    elif not translator.enabled():
+        log(f"[LLM] Rewrite skipped for {len(pending)} overlong segments because llm_provider=none.")
+    elif max_rewrite_rounds <= 0:
+        log(f"[LLM] Rewrite skipped for {len(pending)} overlong segments because max_rewrite_rounds=0.")
 
     # Batch rewrite pass: rewrite all failed/too-long segments round by round.
     if pending and translator.enabled() and max_rewrite_rounds > 0:
@@ -2582,6 +2684,7 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--cliproxy-base-url", default="http://127.0.0.1:8317/v1", help="CLIProxyAPI OpenAI-compatible base URL")
     ap.add_argument("--llm-batch-size", type=int, default=20, help="Segments per LLM translation batch")
     ap.add_argument("--translation-json", type=Path, default=None, help="Pre-translated JSON/SRT/VTT/ASS file; bypasses the translation pass")
+    ap.add_argument("--skip-translation", action="store_true", help="Use subtitle text directly but keep the configured LLM available for duration rewrite")
     ap.add_argument("--translate-prompt", default="", help="Extra custom instructions appended to the translation/adaptation prompt")
     ap.add_argument("--rewrite-prompt", default="", help="Extra custom instructions appended to the shorter-rewrite prompt")
 
@@ -2769,7 +2872,7 @@ def main() -> None:
         log("[3/9] Translating/adapting for dubbing... skipped by resume")
     else:
         log("[3/9] Translating/adapting for dubbing...")
-        translate_segments(segments, translator, args.translation_json, workdir)
+        translate_segments(segments, translator, args.translation_json, workdir, skip_translation=args.skip_translation)
         save_segments_json(segments, translated_segments_path)
 
     needs_tts = not (args.resume and resume_from in {"mix", "mux"} and final_segments_path.exists() and all(s.status == "ok" and segment_wav_exists(s) for s in segments))

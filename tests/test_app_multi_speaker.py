@@ -31,7 +31,7 @@ class MultiSpeakerUploadTests(unittest.TestCase):
         self.assertIn("dub_ui_voxcpm2_voice_library", frontend.text)
         self.assertIn("async function saveVoiceLibrary", frontend.text)
         self.assertIn("async function runBatch", frontend.text)
-        self.assertIn("fd.set('llm_provider', 'none')", frontend.text)
+        self.assertIn("fd.set('skip_translation', 'true')", frontend.text)
         self.assertIn("fd.append('reference_audio'", frontend.text)
         health = client.get("/healthz")
         self.assertEqual(health.status_code, 200)
@@ -56,6 +56,7 @@ class MultiSpeakerUploadTests(unittest.TestCase):
                     "voice_ref_names": ["male_1", "female_2"],
                     "voice_ref_texts": ["xin chào", "chào anh"],
                     "tts_backend": "voxcpm",
+                    "skip_translation": "true",
                 },
                 files=[
                     ("video", ("input.mp4", b"video", "video/mp4")),
@@ -70,6 +71,8 @@ class MultiSpeakerUploadTests(unittest.TestCase):
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             self.assertEqual([row["speaker"] for row in manifest["voices"]], ["male_1", "female_2"])
             self.assertEqual(Path(manifest["voices"][0]["audio"]).name, "male_1.wav")
+            self.assertTrue(captured["skip_translation"])
+            self.assertIn("--skip-translation", web_app.build_pipeline_cmd(captured))
 
     def test_whisper_job_does_not_require_subtitle_upload(self):
         captured = {}

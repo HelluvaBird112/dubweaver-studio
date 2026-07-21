@@ -10,6 +10,7 @@ from dub_pipeline_web import (
     Segment,
     Translator,
     VoxCPMTTS,
+    count_speech_units,
     merge_cues_to_segments,
     parse_subtitle,
     save_cues_srt,
@@ -20,6 +21,39 @@ from dub_pipeline_web import (
 
 
 class MultiSpeakerTests(unittest.TestCase):
+    def test_khmer_and_myanmar_speech_units_do_not_depend_on_spaces(self):
+        khmer = "\u1781\u17d2\u1789\u17bb\u17c6\u179f\u17d2\u179a\u17a1\u17b6\u1789\u17cb\u17a2\u17d2\u1793\u1780"
+        myanmar = "\u1019\u1004\u103a\u1039\u1002\u101c\u102c\u1015\u102b"
+        self.assertGreater(count_speech_units(khmer, "km"), 1)
+        self.assertGreater(count_speech_units(myanmar, "my"), 1)
+        self.assertEqual(count_speech_units("[male_1] " + khmer, "Khmer"), count_speech_units(khmer, "km"))
+
+    def test_skip_translation_keeps_llm_available_for_rewrite(self):
+        translator = Translator("openai", "test-model", "km")
+        translator._call = lambda prompt: (_ for _ in ()).throw(AssertionError("translation LLM should not be called"))
+        segment = Segment(1, [1], 0, 1200, "\u1781\u17d2\u1789\u17bb\u17c6")
+        segment.available_duration_ms = 1200
+        with tempfile.TemporaryDirectory() as tmp:
+            translate_segments([segment], translator, None, Path(tmp), skip_translation=True)
+        self.assertEqual(segment.adapted_text, segment.source_text)
+        self.assertTrue(translator.enabled())
+        self.assertIn("translation_skipped_used_subtitle_text", segment.notes)
+
+    def test_khmer_rewrite_prompt_uses_language_specific_budget(self):
+        translator = Translator("openai", "test-model", "km")
+        captured = {}
+        def capture_prompt(prompt):
+            captured["prompt"] = prompt
+            return '[{"id": 1, "text": "ខ្លី"}]'
+        translator._call = capture_prompt
+        segment = Segment(1, [1], 0, 1000, "source")
+        segment.available_duration_ms = 1000
+        segment.max_words_hint = 4
+        translator.rewrite_shorter_batch([(segment, "\u1781\u17d2\u1789\u17bb\u17c6", 1600)])
+        self.assertIn("Khmer", translator.target_label)
+        self.assertIn("max_speech_units_hint", captured["prompt"])
+        self.assertIn("chữ Khmer", captured["prompt"])
+
     def test_llm_assigns_only_uploaded_speaker_names(self):
         translator = Translator("openai", "test-model", "vi", batch_size=10)
         translator._call = lambda prompt: '[{"id": 1, "speaker": "female_2"}, {"id": 2, "speaker": "male_999"}]'

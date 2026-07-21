@@ -90,7 +90,7 @@
           <summary>Video, phụ đề & giọng mẫu</summary>
           <div class="multi-voice-box batch-box">
             <label class="checkbox-row"><input name="batch_mode" id="batchMode" type="checkbox" value="true" /> Batch nhiều video/subtitle</label>
-            <label class="checkbox-row"><input name="batch_use_subtitle_direct" id="batchUseSubtitleDirect" type="checkbox" value="true" checked /> Dùng trực tiếp subtitle đã dịch/mark, không gọi LLM lại</label>
+            <label class="checkbox-row"><input name="batch_use_subtitle_direct" id="batchUseSubtitleDirect" type="checkbox" value="true" checked /> Dùng trực tiếp subtitle đã dịch/mark; vẫn cho phép LLM rewrite câu quá dài</label>
             <p class="hint">Các file được ghép theo tên không có phần mở rộng, ví dụ <code>tap01.mp4</code> với <code>tap01.srt</code>, rồi chạy tuần tự để tránh quá tải GPU.</p>
             <div id="batchStatus" class="hint is-hidden" role="status"></div>
           </div>
@@ -206,8 +206,15 @@
             <input name="cliproxy_base_url" type="url" value="http://127.0.0.1:8317/v1" placeholder="http://127.0.0.1:8317/v1" />
           </label>
           <div class="two-col">
-            <label>Target language <span class="tip" data-tip="Ví dụ vi/en/th. Prompt mặc định tối ưu tốt nhất cho tiếng Việt vì max_words_hint ≈ số âm tiết/từ.">?</span>
-              <input name="target_lang" value="vi" />
+            <label>Target language <span class="tip" data-tip="Dùng vi, Khmer (km), Myanmar/Burmese (my), en hoặc th. Khmer/Myanmar có prompt và bộ đếm speech-unit riêng.">?</span>
+              <input name="target_lang" value="vi" list="targetLanguageOptions" />
+              <datalist id="targetLanguageOptions">
+                <option value="vi">Vietnamese</option>
+                <option value="Khmer (km)">Khmer</option>
+                <option value="Myanmar/Burmese (my)">Myanmar/Burmese</option>
+                <option value="en">English</option>
+                <option value="th">Thai</option>
+              </datalist>
             </label>
             <label>LLM batch size <span class="tip" data-tip="Số segment gửi trong một lần gọi LLM. Khuyên dùng 10–15 cho video short; giảm xuống 5–8 nếu LLM hay lỗi JSON.">?</span>
               <input name="llm_batch_size" type="number" min="1" max="100" value="12" />
@@ -377,7 +384,7 @@ Bối cảnh: nữ chính Tiểu Tuệ chuyển đến Đồng Lý sau biến c�
             </label>
           </div>
           <div class="three-col">
-            <label>speech rate <span class="tip" data-tip="Ước lượng số từ/âm tiết mỗi giây để LLM biết câu nên ngắn bao nhiêu. Tiếng Việt khuyên 4.0–4.8.">?</span>
+            <label>speech rate <span class="tip" data-tip="Ngân sách speech-unit mỗi giây. Tiếng Việt khuyên 4.0–4.8; Khmer/Myanmar nên bắt đầu 3.6–4.0 để rewrite sớm hơn.">?</span>
               <input name="speech_rate" type="number" step="0.1" value="4.5" />
             </label>
             <label>max atempo <span class="tip" data-tip="Nếu TTS chỉ dài hơn nhẹ, speed up tới mức này trước khi rewrite. Khuyên 1.12–1.18.">?</span>
@@ -501,7 +508,7 @@ Bối cảnh: nữ chính Tiểu Tuệ chuyển đến Đồng Lý sau biến c�
     </section>
   </main>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
-  <script src="/static/i18n.js?v=1.1.0"></script>
-  <script src="/static/app.js?v=5.5.0"></script>
+  <script src="/static/i18n.js?v=1.2.0"></script>
+  <script src="/static/app.js?v=5.6.0"></script>
 </body>
 </html>

@@ -37,5 +37,9 @@ assert.equal(english.lookup('Lịch sử'), 'History');
 assert.equal(english.t('jobs_found', { count: 3 }), 'Found 3 jobs.');
 assert.equal(english.t('settings_and_voices_saved', { count: 4 }), 'Saved settings and 4 voices in this browser.');
 assert.equal(english.t('batch_progress', { current: 2, total: 5, name: 'ep02.mp4', status: 'running' }), 'Batch 2/5: ep02.mp4 running');
+assert.equal(
+  english.lookup('Dùng trực tiếp subtitle đã dịch/mark; vẫn cho phép LLM rewrite câu quá dài'),
+  'Use translated/tagged subtitles directly while still allowing the LLM to rewrite overlong lines',
+);
 
 console.log('i18n runtime OK');

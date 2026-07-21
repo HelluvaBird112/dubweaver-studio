@@ -248,6 +248,8 @@ def build_pipeline_cmd(config: dict[str, Any]) -> list[str]:
     add_arg(cmd, "--cliproxy-base-url", config.get("cliproxy_base_url"))
     add_arg(cmd, "--llm-batch-size", config["llm_batch_size"])
     add_arg(cmd, "--translation-json", config.get("translation_json"))
+    if config.get("skip_translation"):
+        cmd.append("--skip-translation")
     add_arg(cmd, "--glossary", config.get("glossary_file"))
     add_arg(cmd, "--character-map", config.get("character_map_file"))
     add_arg(cmd, "--translation-context", config.get("translation_context_file"))
@@ -503,6 +505,7 @@ async def create_job(
     cliproxy_base_url: str = Form(DEFAULT_CLIPROXY_BASE_URL),
     api_key: str = Form(""),
     target_lang: str = Form("vi"),
+    skip_translation: str = Form("false"),
     llm_batch_size: int = Form(12),
     glossary_text: str = Form(""),
     character_map_text: str = Form(""),
@@ -663,6 +666,7 @@ async def create_job(
         "cliproxy_base_url": normalized_cliproxy_url or DEFAULT_CLIPROXY_BASE_URL,
         "api_key": api_key.strip(),
         "target_lang": target_lang.strip() or "vi",
+        "skip_translation": parse_bool(skip_translation),
         "llm_batch_size": llm_batch_size,
         "translation_json": str(translation_path) if translation_path else "",
         "glossary_file": str(final_glossary_path) if final_glossary_path else "",

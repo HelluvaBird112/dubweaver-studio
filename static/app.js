@@ -66,7 +66,6 @@ function updateBatchUI() {
   const enabled = !!batchMode?.checked;
   if (videoFile) videoFile.multiple = enabled;
   if (subtitleFile) subtitleFile.multiple = enabled;
-  if (batchUseSubtitleDirect) batchUseSubtitleDirect.disabled = !enabled;
   if (!enabled && batchStatus) batchStatus.classList.add('is-hidden');
 }
 
@@ -604,7 +603,7 @@ function buildJobFormData(item) {
   if (!form.whisper_vad_filter.checked) fd.set('whisper_vad_filter', 'false');
   if (!form.auto_speaker_tags.checked) fd.set('auto_speaker_tags', 'false');
   if (batchMode?.checked && batchUseSubtitleDirect?.checked && item.subtitle) {
-    fd.set('llm_provider', 'none');
+    fd.set('skip_translation', 'true');
     fd.set('auto_speaker_tags', 'false');
   }
   appendVoiceReferences(fd);

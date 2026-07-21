@@ -271,7 +271,9 @@ The app also automatically prefers `/opt/ffmpeg` when that directory contains `f
 
 ### Batch video/subtitle jobs
 
-Enable **Batch multiple videos/subtitles**, select multiple videos and translated/tagged subtitle files, and start the job. **Use translated/tagged subtitles directly** is enabled by default and disables LLM translation and automatic speaker tagging for those batch requests. Files with the same base name are paired first (`episode01.mp4` with `episode01.srt`). When all names differ but the file counts match, the selected order is used. Jobs run sequentially so VoxCPM does not load concurrently for multiple videos. The Stop button cancels the current job and prevents the remaining batch items from starting.
+Enable **Batch multiple videos/subtitles**, select multiple videos and translated/tagged subtitle files, and start the job. **Use translated/tagged subtitles directly** is enabled by default: it skips translation and automatic speaker tagging, but keeps the configured LLM available to rewrite lines that exceed the timeline. Files with the same base name are paired first (`episode01.mp4` with `episode01.srt`). When all names differ but the file counts match, the selected order is used. Jobs run sequentially so VoxCPM does not load concurrently for multiple videos. The Stop button cancels the current job and prevents the remaining batch items from starting.
+
+For Khmer use `Khmer (km)` and for Myanmar/Burmese use `Myanmar/Burmese (my)` as the target language. These targets use script-aware speech-unit estimates instead of whitespace word counts. A `speech rate` of about `3.6–4.0` is a conservative starting point for triggering pre-rewrite; tune it against the selected voice and generated timing.
 
 ### Interface language
 
